@@ -175,6 +175,29 @@ def _case_materialization_blockers(case_dir: Path, case: dict[str, Any]) -> list
             blockers.append("generated version metadata hash is invalid")
         else:
             generated_files["src/_pytest/_version.py"] = generated_version_sha256
+    runtime_files = case.get("generated_runtime_files", {})
+    if not isinstance(runtime_files, dict):
+        blockers.append("generated runtime file inventory is invalid")
+        runtime_files = {}
+    for relative, expected_hash in runtime_files.items():
+        if not isinstance(relative, str):
+            blockers.append("generated runtime file path is invalid")
+            continue
+        path = PurePosixPath(relative)
+        if (
+            path.is_absolute()
+            or ".." in path.parts
+            or not path.parts
+            or path.parts[0] != "sklearn"
+            or path.suffix != ".so"
+            or not _is_sha256(expected_hash)
+        ):
+            blockers.append(f"unsafe or invalid generated runtime file: {relative}")
+            continue
+        if relative in generated_files:
+            blockers.append(f"duplicate generated file metadata: {relative}")
+            continue
+        generated_files[relative] = expected_hash
     if manifest_generated != generated_files:
         blockers.append("generated file inventory differs from approved version metadata")
     visible_paths: set[str] = set()
@@ -191,6 +214,8 @@ def _case_materialization_blockers(case_dir: Path, case: dict[str, Any]) -> list
     expected_paths = set(base_files) | visible_paths | set(generated_files)
     actual_paths: set[str] = set()
     for path in repo.rglob("*"):
+        if "__pycache__" in path.parts or path.suffix == ".pyc" or ".pytest_cache" in path.parts:
+            continue
         if path.is_symlink():
             blockers.append(f"case repo contains symlink: {path.relative_to(repo).as_posix()}")
             continue

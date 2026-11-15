@@ -182,6 +182,26 @@ def test_cp2_case_materialization_rejects_added_or_changed_agent_files(tmp_path:
     assert any("base source file differs" in item for item in blockers)
 
 
+def test_cp2_case_materialization_ignores_python_runtime_caches(tmp_path: Path):
+    case_dir, case = _materialized_case(tmp_path)
+    cache = case_dir / "repo" / "django" / "__pycache__"
+    cache.mkdir()
+    (cache / "__init__.cpython-312.pyc").write_bytes(b"runtime cache")
+    (case_dir / "repo" / ".pytest_cache").mkdir()
+    (case_dir / "repo" / ".pytest_cache" / "README.md").write_text("cache", encoding="utf-8")
+
+    assert _case_materialization_blockers(case_dir, case) == []
+
+
+def test_cp2_case_materialization_rejects_extra_non_cache_source(tmp_path: Path):
+    case_dir, case = _materialized_case(tmp_path)
+    (case_dir / "repo" / "django" / "unexpected.py").write_text("x = 1\n", encoding="utf-8")
+
+    blockers = _case_materialization_blockers(case_dir, case)
+
+    assert any("file inventory differs" in item for item in blockers)
+
+
 def test_cp2_case_materialization_rejects_oracle_metadata(tmp_path: Path):
     case_dir, case = _materialized_case(tmp_path)
     case["gold_patch"] = "sentinel only"
@@ -231,6 +251,25 @@ def test_cp2_case_materialization_rejects_drifted_pytest_runtime_version(tmp_pat
     blockers = _case_materialization_blockers(case_dir, case)
 
     assert "generated file inventory differs from approved version metadata" in blockers
+
+
+def test_cp2_case_materialization_allows_hashed_scikit_runtime_extensions(tmp_path: Path):
+    case_dir, case = _materialized_case(tmp_path)
+    relative = "sklearn/utils/_cython_blas.cpython-311-x86_64-linux-gnu.so"
+    generated_file = case_dir / "repo" / relative
+    generated_file.parent.mkdir(parents=True)
+    generated_file.write_bytes(b"synthetic compiled extension")
+    digest = hashlib.sha256(generated_file.read_bytes()).hexdigest()
+    inventory_path = case_dir / "source-files.json"
+    inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
+    inventory["generated_files"] = {relative: digest}
+    inventory_path.write_text(json.dumps(inventory), encoding="utf-8")
+    case["generated_runtime_files"] = {relative: digest}
+    case["source_file_manifest_sha256"] = hashlib.sha256(
+        inventory_path.read_bytes()
+    ).hexdigest()
+
+    assert _case_materialization_blockers(case_dir, case) == []
 
 
 def test_cp2_manifest_freezes_selected_scope_and_artifacts():
