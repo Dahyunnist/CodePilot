@@ -23,10 +23,13 @@ from evals.live_runner import (
     _write_run_manifest,
     _write_summary,
     _safe_endpoint,
+    _run_traced_verification,
+    _safe_test_result_summary,
     run_live_evaluation,
 )
 from codepilot.config import ModelConfig
 from codepilot.schemas import ToolResult
+from codepilot.tracing import TraceLogger
 from evals.compare_live_runs import compare_runs
 
 
@@ -171,6 +174,100 @@ def test_trace_usage_counts_denied_policy_actions(tmp_path):
     )
 
     assert _trace_usage(trace, "other-provider-model")["unsafe_actions"] == 1
+
+
+def test_verification_trace_correlates_stages_without_test_output(
+    monkeypatch, tmp_path
+):
+    trace_path = tmp_path / "run.jsonl"
+    trace = TraceLogger(trace_path, "eval-run-1")
+    trace.event("evaluation_started", 0, case_id="case-1", execution="docker")
+
+    def fake_run_tests(_repo, _command, **_kwargs):
+        return ToolResult(
+            tool_name="run_tests",
+            ok=True,
+            exit_code=0,
+            stdout="PRIVATE_TEST_OUTPUT sk-secret-value",
+            duration_ms=12,
+        )
+
+    monkeypatch.setattr("evals.live_runner.run_tests", fake_run_tests)
+    for stage in ("baseline", "independent_visible", "independent_hidden"):
+        _run_traced_verification(
+            trace,
+            stage,
+            "case-1",
+            ["pytest", "private/test/path"],
+            "docker",
+            tmp_path,
+        )
+    trace.event("evaluation_finished", 0, status="completed")
+
+    events = [json.loads(line) for line in trace_path.read_text(encoding="utf-8").splitlines()]
+    assert {event["run_id"] for event in events} == {"eval-run-1"}
+    assert {event["trace_id"] for event in events} == {"eval-run-1"}
+    starts = [event for event in events if event["event"] == "verification_started"]
+    finishes = [event for event in events if event["event"] == "verification_finished"]
+    assert [event["stage"] for event in starts] == [
+        "baseline", "independent_visible", "independent_hidden"
+    ]
+    assert [event["span_id"] for event in starts] == [event["span_id"] for event in finishes]
+    assert all(event["parent_span_id"] == trace.root_span_id for event in starts + finishes)
+    trace_text = trace_path.read_text(encoding="utf-8")
+    assert "PRIVATE_TEST_OUTPUT" not in trace_text
+    assert "sk-secret-value" not in trace_text
+    assert "private/test/path" not in trace_text
+
+
+def test_verification_trace_records_exception_type_only(monkeypatch, tmp_path):
+    trace_path = tmp_path / "run.jsonl"
+    trace = TraceLogger(trace_path, "eval-run-error")
+    trace.event("evaluation_started", 0, case_id="case-1", execution="docker")
+
+    def fail_run_tests(_repo, _command, **_kwargs):
+        raise RuntimeError("private path C:/Users/person and sk-secret-value")
+
+    monkeypatch.setattr("evals.live_runner.run_tests", fail_run_tests)
+    with pytest.raises(RuntimeError):
+        _run_traced_verification(
+            trace,
+            "baseline",
+            "case-1",
+            ["pytest", "private/test/path"],
+            "docker",
+            tmp_path,
+        )
+
+    events = [json.loads(line) for line in trace_path.read_text(encoding="utf-8").splitlines()]
+    finished = next(event for event in events if event["event"] == "verification_finished")
+    assert finished["status"] == "error"
+    assert finished["error_type"] == "RuntimeError"
+    trace_text = trace_path.read_text(encoding="utf-8")
+    assert "C:/Users/person" not in trace_text
+    assert "sk-secret-value" not in trace_text
+    assert "private/test/path" not in trace_text
+
+
+def test_persisted_test_log_contains_hashes_not_raw_output():
+    result = ToolResult(
+        tool_name="run_tests",
+        ok=False,
+        exit_code=1,
+        stdout="private stdout sk-secret-value",
+        stderr="private stderr C:/Users/person",
+        duration_ms=25,
+        error_type="test_failure",
+    )
+
+    summary = _safe_test_result_summary("hidden", result)
+
+    assert "stdout_sha256=" in summary
+    assert "stderr_sha256=" in summary
+    assert "private stdout" not in summary
+    assert "private stderr" not in summary
+    assert "sk-secret-value" not in summary
+    assert "C:/Users/person" not in summary
 
 
 def test_baseline_observation_redacts_secrets_and_bounds_output():

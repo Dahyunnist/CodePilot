@@ -56,6 +56,7 @@ class TraceLogger:
         self.run_id = run_id
         self.trace_id = trace_id or run_id
         self.root_span_id = uuid.uuid4().hex
+        self._evaluation_active = False
         self._last_model_span_id: str | None = None
         self._tool_spans: dict[str, tuple[str, str]] = {}
         self._patch_spans: dict[str, str] = {}
@@ -67,9 +68,11 @@ class TraceLogger:
         event = validate_event_name(event)
         span_id = str(fields.pop("span_id", uuid.uuid4().hex))
         parent_span_id = str(fields.pop("parent_span_id", self.root_span_id))
-        if event == "run_started":
+        if event in {"run_started", "evaluation_started"}:
             span_id = self.root_span_id
             parent_span_id = ""
+            if event == "evaluation_started":
+                self._evaluation_active = True
         record = {
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "run_id": self.run_id,
@@ -91,6 +94,8 @@ class TraceLogger:
             pass
         if event == "model_finished":
             self._last_model_span_id = span_id
+        if event == "evaluation_finished":
+            self._evaluation_active = False
 
     def _record_otel_span(self, record: dict[str, Any]) -> None:
         """Mirror lifecycle events into OpenTelemetry without exporting payloads."""
@@ -107,7 +112,9 @@ class TraceLogger:
             and isinstance(value, (str, int, float, bool))
         }
 
-        if event == "run_started":
+        if event in {"run_started", "evaluation_started"}:
+            if span_id in self._otel_spans:
+                return
             span = self._otel_tracer.start_span(
                 "codepilot.run",
                 attributes={
@@ -116,6 +123,19 @@ class TraceLogger:
                 },
             )
             self._otel_spans[span_id] = span
+            return
+        if event == "verification_started":
+            self._start_span(
+                span_id,
+                parent_id,
+                "codepilot.verification",
+                {
+                    "codepilot.run_id": self.run_id,
+                    "codepilot.trace_id": self.trace_id,
+                    "codepilot.step": record["step"],
+                    **fields,
+                },
+            )
             return
         if event == "model_budget_reserved":
             self._start_span(
@@ -197,7 +217,11 @@ class TraceLogger:
             close_span = self._otel_spans.pop("writeback_approval", None)
         elif event == "writeback_finished":
             close_span = self._otel_spans.pop("writeback_apply", None)
-        elif event == "run_finished":
+        elif event == "verification_finished":
+            close_span = self._otel_spans.pop(span_id, None)
+        elif event == "run_finished" and not self._evaluation_active:
+            close_span = self._otel_spans.pop(self.root_span_id, None)
+        elif event == "evaluation_finished":
             close_span = self._otel_spans.pop(self.root_span_id, None)
 
         if close_span is None:

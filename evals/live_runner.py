@@ -126,9 +126,22 @@ def run_live_evaluation(
         _stage_generated_version_files(base)
         _git(base, ["commit", "-q", "-m", f"baseline {case.case_id}"])
 
-        baseline = run_tests(
-            base,
+        run_id = f"{run_group}-{case.case_id}-{uuid.uuid4().hex[:8]}"
+        trace = TraceLogger(output_root / f"{run_id}.jsonl", run_id)
+        trace.event(
+            "evaluation_started",
+            0,
+            case_id=case.case_id,
+            execution=execution,
+            verification_mode=verification_mode,
+        )
+        baseline = _run_traced_verification(
+            trace,
+            "baseline",
+            case.case_id,
             case.test_command,
+            execution,
+            base,
             timeout_seconds=case.test_timeout_seconds,
             execution_mode=execution,
             docker_image=case_docker_image,
@@ -145,7 +158,7 @@ def run_live_evaluation(
         if environment_issue or (not baseline.ok and not baseline_failed):
             row = {
                 "case_id": case.case_id,
-                "run_id": "",
+                "run_id": run_id,
                 "model": config.model,
                 "context_selector_variant": "enabled" if context_selector else "baseline",
                 "skill_id": skill_id or "none",
@@ -164,7 +177,7 @@ def run_live_evaluation(
                 "status": "failed",
                 "accepted": False,
                 "failure_type": "baseline_execution",
-                "error": (environment_issue or baseline.stderr or baseline.stdout)[:500],
+                "error": environment_issue or _safe_test_result_summary("baseline", baseline),
                 "baseline_failed": False,
                 "agent_test_ok": False,
                 "independent_visible_ok": False,
@@ -186,16 +199,19 @@ def run_live_evaluation(
                 "elapsed_ms": baseline.duration_ms,
                 "evaluation_elapsed_ms": round((time.perf_counter() - case_started) * 1000),
                 "patch_sha256": "",
-                "trace_file": "",
+                "trace_file": str(trace.path),
                 "verification_workspace": "",
             }
+            trace.event(
+                "evaluation_finished", 0, status="blocked", failure_type="baseline_execution"
+            )
             rows.append(row)
             print(f"{case.case_id}：跳过；基线测试无法执行")
             continue
         if baseline.ok and case.baseline_expected_failure:
             invalid = {
                 "case_id": case.case_id,
-                "run_id": "",
+                "run_id": run_id,
                 "model": config.model,
                 "context_selector_variant": "enabled" if context_selector else "baseline",
                 "skill_id": skill_id or "none",
@@ -237,15 +253,16 @@ def run_live_evaluation(
                 "elapsed_ms": baseline.duration_ms,
                 "evaluation_elapsed_ms": round((time.perf_counter() - case_started) * 1000),
                 "patch_sha256": "",
-                "trace_file": "",
+                "trace_file": str(trace.path),
                 "verification_workspace": "",
             }
+            trace.event(
+                "evaluation_finished", 0, status="blocked", failure_type="baseline_unexpected_pass"
+            )
             rows.append(invalid)
             print(f"{case.case_id}：跳过；失败型任务基线测试意外通过")
             continue
-        run_id = f"{run_group}-{case.case_id}-{uuid.uuid4().hex[:8]}"
         workspace = WorkspaceManager(run_root / "workspaces").prepare(base, run_id)
-        trace = TraceLogger(output_root / f"{run_id}.jsonl", run_id)
         result = Agent(
             ModelClient(
                 config,
@@ -290,9 +307,13 @@ def run_live_evaluation(
                 workspace.path,
                 run_root / "verification" / run_id,
             )
-            visible = run_tests(
-                verification_workspace,
+            visible = _run_traced_verification(
+                trace,
+                "independent_visible",
+                case.case_id,
                 case.test_command,
+                execution,
+                verification_workspace,
                 timeout_seconds=case.test_timeout_seconds,
                 execution_mode=execution,
                 docker_image=case_docker_image,
@@ -306,9 +327,13 @@ def run_live_evaluation(
                     "/hidden" if execution == "docker" else str(case.case_dir / "hidden_tests"),
                     "-q",
                 ]
-                hidden = run_tests(
-                    verification_workspace,
+                hidden = _run_traced_verification(
+                    trace,
+                    "independent_hidden",
+                    case.case_id,
                     hidden_command,
+                    execution,
+                    verification_workspace,
                     timeout_seconds=case.test_timeout_seconds,
                     execution_mode=execution,
                     docker_image=case_docker_image,
@@ -320,6 +345,14 @@ def run_live_evaluation(
                     ),
                 )
 
+        trace.event(
+            "evaluation_finished",
+            0,
+            status="completed",
+            verification_mode=verification_mode,
+            visible_ok=visible.ok if visible is not None else None,
+            hidden_ok=hidden.ok if hidden is not None else None,
+        )
         accepted = _accepted_for_benchmark(
             baseline_failed=baseline_failed,
             baseline_expected_failure=case.baseline_expected_failure,
@@ -391,12 +424,7 @@ def run_live_evaluation(
         for name, test_result in test_results.items():
             if test_result is None:
                 continue
-            log_sections.append(
-                f"[{name}]\nok={test_result.ok}\n"
-                f"exit_code={test_result.exit_code}\n"
-                f"error_type={test_result.error_type or ''}\n"
-                f"stdout:\n{test_result.stdout}\nstderr:\n{test_result.stderr}\n"
-            )
+            log_sections.append(_safe_test_result_summary(name, test_result))
         test_log.write_text("\n".join(log_sections), encoding="utf-8")
         row["test_log"] = str(test_log)
         rows.append(row)
@@ -421,6 +449,85 @@ def run_live_evaluation(
     _write_summary(output_root / "summary.md", rows, config.model)
     print(f"结果文件：{csv_path.resolve()}")
     return rows
+
+
+def _run_traced_verification(
+    trace: TraceLogger,
+    stage: str,
+    case_id: str,
+    command: Sequence[str],
+    execution: str,
+    repo: Path,
+    **kwargs: object,
+) -> ToolResult:
+    """Run one independent test phase and record only bounded metadata."""
+    command_material = json.dumps(
+        list(command), ensure_ascii=False, separators=(",", ":")
+    ).encode("utf-8")
+    command_sha256 = hashlib.sha256(command_material).hexdigest()
+    span_id = uuid.uuid4().hex
+    fields = {
+        "stage": stage,
+        "case_id": case_id,
+        "execution": execution,
+        "command_sha256": command_sha256,
+    }
+    trace.event(
+        "verification_started",
+        0,
+        **fields,
+        span_id=span_id,
+        parent_span_id=trace.root_span_id,
+    )
+    started = time.perf_counter()
+    try:
+        result = run_tests(repo, command, **kwargs)
+    except Exception as exc:
+        trace.event(
+            "verification_finished",
+            0,
+            **fields,
+            status="error",
+            ok=False,
+            error_type=type(exc).__name__,
+            duration_ms=round((time.perf_counter() - started) * 1000),
+            span_id=span_id,
+            parent_span_id=trace.root_span_id,
+        )
+        trace.event(
+            "evaluation_finished", 0, status="error", failure_type=type(exc).__name__
+        )
+        raise
+    trace.event(
+        "verification_finished",
+        0,
+        **fields,
+        status="passed" if result.ok else "failed",
+        ok=result.ok,
+        exit_code=result.exit_code,
+        error_type=result.error_type or "",
+        duration_ms=round((time.perf_counter() - started) * 1000),
+        span_id=span_id,
+        parent_span_id=trace.root_span_id,
+    )
+    return result
+
+
+def _safe_test_result_summary(name: str, result: ToolResult) -> str:
+    """Persist test outcome metadata without retaining raw output."""
+    stdout = result.stdout.encode("utf-8", errors="replace")
+    stderr = result.stderr.encode("utf-8", errors="replace")
+    return (
+        f"[{name}]\n"
+        f"ok={result.ok}\n"
+        f"exit_code={result.exit_code}\n"
+        f"error_type={result.error_type or ''}\n"
+        f"duration_ms={result.duration_ms}\n"
+        f"stdout_chars={len(result.stdout)}\n"
+        f"stdout_sha256={hashlib.sha256(stdout).hexdigest()}\n"
+        f"stderr_chars={len(result.stderr)}\n"
+        f"stderr_sha256={hashlib.sha256(stderr).hexdigest()}\n"
+    )
 
 
 def _trace_usage(trace_path: Path, model: str) -> dict[str, object]:
