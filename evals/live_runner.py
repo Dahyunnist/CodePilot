@@ -6,14 +6,17 @@ import argparse
 import csv
 from collections import Counter
 import hashlib
+import inspect
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import time
 import uuid
 from datetime import datetime, timezone
+from functools import wraps
 from pathlib import Path, PurePosixPath
 from typing import Sequence
 from urllib.parse import urlsplit
@@ -34,6 +37,29 @@ from evals.runner import load_cases
 LIVE_EVAL_HARD_COST_CEILING_USD = 0.06
 
 
+def _finalize_manifest_on_error(function):
+    """Seal an initialized live manifest when a run raises unexpectedly."""
+    @wraps(function)
+    def wrapped(*args, **kwargs):
+        output_root = kwargs.get("output_root")
+        if output_root is None and len(args) > 1:
+            output_root = args[1]
+        try:
+            return function(*args, **kwargs)
+        except BaseException as exc:
+            if output_root is not None:
+                try:
+                    _finalize_shared_live_manifest(
+                        Path(output_root) / "run_manifest.json",
+                        status="cancelled" if isinstance(exc, KeyboardInterrupt) else "failed",
+                    )
+                except Exception:
+                    pass
+            raise
+    return wrapped
+
+
+@_finalize_manifest_on_error
 def run_live_evaluation(
     cases_root: Path,
     output_root: Path,
@@ -62,6 +88,7 @@ def run_live_evaluation(
 
     config = ModelConfig.from_env()
     run_group = uuid.uuid4().hex[:12]
+    run_started_at = datetime.now(timezone.utc).isoformat()
     run_root = work_root.resolve() / run_group
     output_root.mkdir(parents=True, exist_ok=True)
     rows: list[dict[str, object]] = []
@@ -106,6 +133,8 @@ def run_live_evaluation(
         context_selector=context_selector,
         skill_id=skill_id,
         verification_mode=verification_mode,
+        run_id=run_group,
+        started_at=run_started_at,
     )
 
     for case in cases:
@@ -127,7 +156,7 @@ def run_live_evaluation(
         _git(base, ["commit", "-q", "-m", f"baseline {case.case_id}"])
 
         run_id = f"{run_group}-{case.case_id}-{uuid.uuid4().hex[:8]}"
-        trace = TraceLogger(output_root / f"{run_id}.jsonl", run_id)
+        trace = TraceLogger(output_root / f"{run_id}.jsonl", run_id, trace_id=run_group)
         trace.event(
             "evaluation_started",
             0,
@@ -263,20 +292,30 @@ def run_live_evaluation(
             print(f"{case.case_id}：跳过；失败型任务基线测试意外通过")
             continue
         workspace = WorkspaceManager(run_root / "workspaces").prepare(base, run_id)
+        tools = ToolRegistry(
+            workspace.path,
+            case.test_command,
+            test_timeout_seconds=case.test_timeout_seconds,
+            execution_mode=execution,
+            docker_image=case_docker_image,
+            docker_python=case.docker_python,
+            host_tests_approved=approve_host_tests,
+        )
+        tool_schema_sha = hashlib.sha256(
+            json.dumps(
+                [tool.model_dump(mode="json") for tool in tools.read_tools()],
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+        ).hexdigest()
+        trace.event("tool_schema_loaded", 0, tool_schema_sha256=tool_schema_sha)
         result = Agent(
             ModelClient(
                 config,
                 max_input_tokens_per_request=max_input_tokens_per_request,
             ),
-            ToolRegistry(
-                workspace.path,
-                case.test_command,
-                test_timeout_seconds=case.test_timeout_seconds,
-                execution_mode=execution,
-                docker_image=case_docker_image,
-                docker_python=case.docker_python,
-                host_tests_approved=approve_host_tests,
-            ),
+            tools,
             tracer=trace,
             run_id=run_id,
             context_selection_enabled=context_selector,
@@ -345,14 +384,6 @@ def run_live_evaluation(
                     ),
                 )
 
-        trace.event(
-            "evaluation_finished",
-            0,
-            status="completed",
-            verification_mode=verification_mode,
-            visible_ok=visible.ok if visible is not None else None,
-            hidden_ok=hidden.ok if hidden is not None else None,
-        )
         accepted = _accepted_for_benchmark(
             baseline_failed=baseline_failed,
             baseline_expected_failure=case.baseline_expected_failure,
@@ -365,6 +396,15 @@ def run_live_evaluation(
         post_budget_verification = _post_budget_verification_status(
             failure_type=result.failure_type,
             patch_available=bool(result.diff),
+            visible_ok=visible.ok if visible is not None else None,
+            hidden_ok=hidden.ok if hidden is not None else None,
+        )
+        trace.event(
+            "evaluation_finished",
+            0,
+            status="completed",
+            accepted=accepted,
+            verification_mode=verification_mode,
             visible_ok=visible.ok if visible is not None else None,
             hidden_ok=hidden.ok if hidden is not None else None,
         )
@@ -411,6 +451,7 @@ def run_live_evaluation(
             "evaluation_elapsed_ms": round((time.perf_counter() - case_started) * 1000),
             "patch_sha256": patch_hash,
             "trace_file": str(trace.path),
+            "tool_schema_sha256": tool_schema_sha,
         }
         test_log = output_root / "test-logs" / f"{case.case_id}.txt"
         test_log.parent.mkdir(parents=True, exist_ok=True)
@@ -447,6 +488,9 @@ def run_live_evaluation(
         writer.writeheader()
         writer.writerows(rows)
     _write_summary(output_root / "summary.md", rows, config.model)
+    _finalize_shared_live_manifest(
+        output_root / "run_manifest.json", status="success", rows=rows
+    )
     print(f"结果文件：{csv_path.resolve()}")
     return rows
 
@@ -682,6 +726,8 @@ def _write_run_manifest(
     max_cost_reserve_usd: float = LIVE_EVAL_HARD_COST_CEILING_USD,
     worst_case_total_budget_usd: float = 0.0,
     verification_mode: str = "full",
+    run_id: str | None = None,
+    started_at: str | None = None,
 ) -> None:
     case_records = []
     for case in cases:
@@ -729,7 +775,8 @@ def _write_run_manifest(
     status = read_git_output(["status", "--porcelain", "--untracked-files=all"])
     git_sha = read_git_output(["rev-parse", "HEAD"], text_output=True).strip()
     manifest = {
-        "created_at_utc": datetime.now(timezone.utc).isoformat(),
+        "created_at_utc": started_at or datetime.now(timezone.utc).isoformat(),
+        "run_group_id": run_id or uuid.uuid4().hex,
         "agent_git_sha": git_sha,
         "agent_worktree_diff_sha256": hashlib.sha256(working_diff).hexdigest(),
         "agent_worktree_dirty": bool(status.strip()),
@@ -754,7 +801,256 @@ def _write_run_manifest(
         "skill_id": skill_id or "none",
         "cases": case_records,
     }
-    path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    manifest["shared_run_manifest_v1"] = _build_initial_shared_live_manifest(
+        manifest,
+        cases,
+        config,
+        run_id=str(manifest["run_group_id"]),
+        started_at=str(manifest["created_at_utc"]),
+        max_steps=max_steps,
+        max_tokens=max_total_tokens,
+    )
+    _write_json_atomically(path, manifest)
+
+
+def _build_initial_shared_live_manifest(
+    manifest: dict[str, object],
+    cases: Sequence[object],
+    config: ModelConfig,
+    *,
+    run_id: str,
+    started_at: str,
+    max_steps: int,
+    max_tokens: int,
+) -> dict[str, object]:
+    case_records = manifest["cases"]
+    dataset_bytes = json.dumps(
+        case_records, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
+    prompt_file = Path(__file__).resolve().parents[1] / "codepilot" / "prompts.py"
+    prompt_sha = hashlib.sha256(prompt_file.read_bytes()).hexdigest()
+    image_refs = sorted({str(case.docker_image or manifest["docker_image"]) for case in cases})
+    image_digests = []
+    for image in image_refs:
+        if "@sha256:" not in image:
+            image_digests = []
+            break
+        image_digests.append(image.rsplit("@sha256:", 1)[1])
+    runtime_digest = None
+    if image_digests and all(len(value) == 64 for value in image_digests):
+        runtime_digest = image_digests[0] if len(image_digests) == 1 else hashlib.sha256(
+            json.dumps(sorted(image_digests), separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+    result = {
+        "schema_version": 1,
+        "project": "CodePilot",
+        "git_sha": manifest["agent_git_sha"],
+        "dataset_id": "evals/live-cases",
+        "dataset_sha256": hashlib.sha256(dataset_bytes).hexdigest(),
+        "split": "selected-live-cases",
+        "model_id": config.model,
+        "prompt_sha": prompt_sha,
+        "tool_schema_sha": None,
+        "runtime_digest": runtime_digest,
+        "max_steps": max_steps,
+        "max_tokens": max_tokens,
+        "scorer_sha": hashlib.sha256(
+            inspect.getsource(_accepted_for_benchmark).encode("utf-8")
+        ).hexdigest(),
+        "gold_source": "case metadata and independent visible/hidden test suites",
+        "cost_usd_estimate": None,
+        "cost_certainty": "unknown",
+        "request_attempt_count": 0,
+        "response_count": 0,
+        "failed_request_count": 0,
+        "case_count": len(cases),
+        "completed_case_count": 0,
+        "failed_case_count": 0,
+        "run_id": run_id,
+        "trace_id": run_id,
+        "started_at": started_at,
+        "ended_at": None,
+        "status": "running",
+    }
+    _validate_shared_live_manifest(result)
+    return result
+
+
+def _validate_shared_live_manifest(value: dict[str, object]) -> None:
+    required = {
+        "schema_version", "project", "git_sha", "dataset_id", "dataset_sha256",
+        "split", "model_id", "prompt_sha", "tool_schema_sha", "runtime_digest",
+        "max_steps", "max_tokens", "scorer_sha", "gold_source", "cost_usd_estimate",
+        "cost_certainty", "request_attempt_count", "response_count", "failed_request_count",
+        "case_count", "completed_case_count", "failed_case_count", "run_id", "trace_id",
+        "started_at", "ended_at", "status",
+    }
+    if set(value) != required:
+        raise ValueError("shared live manifest fields mismatch")
+    if type(value["schema_version"]) is not int or value["schema_version"] != 1 or value["project"] != "CodePilot":
+        raise ValueError("invalid shared live manifest identity")
+    if not re.fullmatch(r"[0-9a-f]{40}", str(value["git_sha"])):
+        raise ValueError("invalid shared live manifest git_sha")
+    for field in ("dataset_sha256", "prompt_sha", "scorer_sha"):
+        if not isinstance(value[field], str) or not re.fullmatch(r"[0-9a-f]{64}", value[field]):
+            raise ValueError(f"invalid shared live manifest {field}")
+    for field in ("dataset_sha256", "prompt_sha", "tool_schema_sha", "runtime_digest", "scorer_sha"):
+        item = value[field]
+        if item is not None and not re.fullmatch(r"[0-9a-f]{64}", str(item)):
+            raise ValueError(f"invalid shared live manifest {field}")
+    for field in ("dataset_id", "split", "model_id", "gold_source", "run_id", "trace_id"):
+        if not isinstance(value[field], str) or not value[field]:
+            raise ValueError(f"invalid shared live manifest {field}")
+    for field in ("max_steps", "max_tokens", "request_attempt_count", "response_count",
+                  "failed_request_count", "case_count", "completed_case_count", "failed_case_count"):
+        if type(value[field]) is not int or value[field] < 0:
+            raise ValueError(f"invalid shared live manifest {field}")
+    cost = value["cost_usd_estimate"]
+    if cost is not None and (not isinstance(cost, (int, float)) or isinstance(cost, bool) or cost < 0):
+        raise ValueError("invalid shared live manifest cost")
+    if value["cost_certainty"] not in {"unknown", "estimated_from_reported_usage", "observed_zero_requests"}:
+        raise ValueError("invalid shared live manifest cost_certainty")
+    if value["cost_certainty"] == "unknown" and cost is not None:
+        raise ValueError("unknown cost certainty requires null cost")
+    if value["cost_certainty"] == "observed_zero_requests" and (
+        value["request_attempt_count"] != 0
+        or value["response_count"] != 0
+        or cost != 0
+    ):
+        raise ValueError("zero-request cost certainty conflicts with request counts")
+    if value["response_count"] > value["request_attempt_count"]:
+        raise ValueError("response count exceeds request attempts")
+    if value["failed_request_count"] > value["request_attempt_count"]:
+        raise ValueError("failed request count exceeds request attempts")
+    if value["completed_case_count"] > value["case_count"] or value["failed_case_count"] > value["case_count"]:
+        raise ValueError("case counts exceed dataset size")
+    if value["status"] not in {"running", "success", "failed", "cancelled", "blocked"}:
+        raise ValueError("invalid shared live manifest status")
+    stamps: dict[str, datetime] = {}
+    for field in ("started_at", "ended_at"):
+        stamp = value[field]
+        if stamp is None and field == "ended_at" and value["status"] == "running":
+            continue
+        if not isinstance(stamp, str):
+            raise ValueError(f"invalid shared live manifest {field}")
+        parsed = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            raise ValueError(f"shared live manifest {field} must include timezone")
+        stamps[field] = parsed
+    if "ended_at" in stamps and stamps["ended_at"] < stamps["started_at"]:
+        raise ValueError("shared live manifest ended_at precedes started_at")
+    if value["status"] != "running" and value["ended_at"] is None:
+        raise ValueError("final shared live manifest requires ended_at")
+    if value["status"] == "running" and value["ended_at"] is not None:
+        raise ValueError("running shared live manifest cannot have ended_at")
+    if value["run_id"] != value["trace_id"]:
+        raise ValueError("shared live manifest run_id and trace_id must match")
+
+
+def _finalize_shared_live_manifest(
+    path: Path,
+    *,
+    status: str,
+    rows: Sequence[dict[str, object]] = (),
+) -> None:
+    if not path.is_file():
+        return
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    shared = manifest.get("shared_run_manifest_v1")
+    if not isinstance(shared, dict):
+        return
+    run_id = str(shared["run_id"])
+    traces = sorted(path.parent.glob(f"{run_id}-*.jsonl"))
+    events: list[dict[str, object]] = []
+    for trace_path in traces:
+        for line in trace_path.read_text(encoding="utf-8").splitlines():
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if event.get("trace_id") == run_id:
+                events.append(event)
+    attempts = sum(event.get("event") == "model_budget_reserved" for event in events)
+    responses = sum(event.get("event") == "model_finished" for event in events)
+    failures = sum(event.get("event") == "model_failed" for event in events)
+    schema_hashes = sorted({
+        str(event["tool_schema_sha256"])
+        for event in events
+        if event.get("event") == "tool_schema_loaded" and event.get("tool_schema_sha256")
+    })
+    if len(schema_hashes) == 1:
+        shared["tool_schema_sha"] = schema_hashes[0]
+    elif schema_hashes:
+        shared["tool_schema_sha"] = hashlib.sha256(
+            json.dumps(schema_hashes, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+    cost_rows = list(rows)
+    if not cost_rows:
+        for case_record in manifest.get("cases", []):
+            case_path = path.parent / f"{case_record.get('case_id', '')}.json"
+            if not case_path.is_file():
+                continue
+            try:
+                case_row = json.loads(case_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if str(case_row.get("run_id", "")).startswith(f"{run_id}-"):
+                cost_rows.append(case_row)
+    costs = [
+        float(row["cost_usd_estimate"])
+        for row in cost_rows
+        if row.get("cost_usd_estimate") not in (None, "")
+    ]
+    if attempts == 0 and responses == 0 and failures == 0:
+        shared["cost_usd_estimate"] = 0.0
+        shared["cost_certainty"] = "observed_zero_requests"
+    elif failures == 0 and len(costs) == len(cost_rows) and cost_rows:
+        shared["cost_usd_estimate"] = round(sum(costs), 6)
+        shared["cost_certainty"] = "estimated_from_reported_usage"
+    else:
+        shared["cost_usd_estimate"] = None
+        shared["cost_certainty"] = "unknown"
+    completed_ids = {
+        str(event.get("run_id"))
+        for event in events
+        if event.get("event") == "evaluation_finished"
+    }
+    started_ids = {
+        str(event.get("run_id"))
+        for event in events
+        if event.get("event") == "evaluation_started"
+    }
+    failed_ids = {
+        str(event.get("run_id"))
+        for event in events
+        if event.get("event") == "evaluation_finished"
+        and (event.get("status") != "completed" or event.get("accepted") is False)
+    }
+    shared.update({
+        "request_attempt_count": attempts,
+        "response_count": responses,
+        "failed_request_count": failures,
+        "completed_case_count": len(completed_ids),
+        "failed_case_count": max(
+            sum(row.get("accepted") is not True for row in rows),
+            len(failed_ids),
+            len(started_ids) - len(completed_ids),
+        ),
+        "ended_at": datetime.now(timezone.utc).isoformat(),
+        "status": status,
+    })
+    _validate_shared_live_manifest(shared)
+    _write_json_atomically(path, manifest)
+
+
+def _write_json_atomically(path: Path, value: dict[str, object]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def _directory_sha256(root: Path) -> str:
