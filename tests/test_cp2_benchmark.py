@@ -123,6 +123,14 @@ def test_partial_provider_usage_summary_contains_only_safe_partial_aggregates():
     assert evidence["api_key_name"] == "codepilot-lite"
     assert evidence["request_count"] == 843
     assert evidence["amount_export_cost_cny"] == "3.67053452"
+    assert evidence["project_alias_mapping"] == "codepilot-lite maps to CodePilot"
+    assert evidence["unattributed_alias"] == "0815"
+    assert evidence["unattributed_alias_request_count"] == 1471
+    assert evidence["unattributed_alias_amount_cny"] == "1.29289902"
+    assert evidence["export_period_start"] == "2026-10-17"
+    assert evidence["export_period_end"] == "2026-11-15"
+    assert evidence["zero_usage_day_omission_semantics"] == "unverified"
+    assert evidence["coverage_status"] == "unknown"
     assert evidence["observed_start"] == "2026-10-19"
     assert evidence["observed_end"] == "2026-10-25"
     assert evidence["coverage_complete"] is False
