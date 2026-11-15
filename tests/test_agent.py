@@ -517,6 +517,74 @@ def test_workspace_state_hash_invalidates_stale_checkpoint_test_result(tmp_path)
     assert _workspace_state_sha256(tmp_path) != initial
 
 
+@pytest.mark.parametrize("checkpoint_state", ["changed", "missing"])
+def test_resume_retests_successful_checkpoint_when_workspace_is_unverified(
+    checkpoint_state, tmp_path
+):
+    class SimulatedProcessExit(Exception):
+        pass
+
+    class CountingTestTools(StubTools):
+        def __init__(self):
+            self.test_calls = 0
+
+        def execute(self, call: ToolCall) -> ToolResult:
+            if call.name == "run_tests":
+                self.test_calls += 1
+            return super().execute(call)
+
+    source = tmp_path / "app.py"
+    source.write_text("VALUE = 1\n", encoding="utf-8")
+    current_task = task(tmp_path)
+    stored: dict[str, object] = {}
+
+    def stop_after_successful_test(snapshot: dict[str, object]) -> None:
+        if snapshot.get("last_test") is not None:
+            stored.update(snapshot)
+            raise SimulatedProcessExit
+
+    first = Agent(
+        ScriptedModel(
+            [ModelReply(tool_calls=[ToolCall(id="first-test", name="run_tests", arguments={})])]
+        ),
+        CountingTestTools(),
+    )
+    with pytest.raises(SimulatedProcessExit):
+        first.run(current_task, progress_callback=stop_after_successful_test)
+
+    if checkpoint_state == "changed":
+        source.write_text("VALUE = 2\n", encoding="utf-8")
+    else:
+        stored.pop("workspace_state_sha256")
+
+    resumed_tools = CountingTestTools()
+    trace_path = tmp_path / "resume-trace.jsonl"
+    resumed_model = ScriptedModel(
+        [
+            ModelReply(
+                tool_calls=[ToolCall(id="resume-test", name="run_tests", arguments={})]
+            ),
+            ModelReply(text="恢复后重新验证完成。"),
+        ]
+    )
+    result = Agent(
+        resumed_model,
+        resumed_tools,
+        tracer=TraceLogger(trace_path, "resume-run"),
+    ).run(current_task, resume_data=stored)
+
+    assert result.status == "success"
+    assert resumed_tools.test_calls == 1
+    invalidation = next(
+        json.loads(line)
+        for line in trace_path.read_text(encoding="utf-8").splitlines()
+        if json.loads(line)["event"] == "checkpoint_test_invalidated"
+    )
+    assert invalidation["reason"] == (
+        "workspace_state_changed" if checkpoint_state == "changed" else "workspace_state_unknown"
+    )
+
+
 def test_agent_requires_retest_after_successful_patch(tmp_path) -> None:
     model = ScriptedModel(
         [

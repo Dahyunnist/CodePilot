@@ -157,9 +157,23 @@ class Agent:
             raw_last_test = resume_data.get("last_test")
             last_test = ToolResult.model_validate(raw_last_test) if raw_last_test else None
             saved_workspace_hash = resume_data.get("workspace_state_sha256")
-            if saved_workspace_hash and saved_workspace_hash != _workspace_state_sha256(task.repo_path):
+            if last_test is not None and not saved_workspace_hash:
                 last_test = None
-                self._trace("checkpoint_test_invalidated", state.step_count, reason="workspace_state_changed")
+                self._trace(
+                    "checkpoint_test_invalidated",
+                    state.step_count,
+                    reason="workspace_state_unknown",
+                )
+            elif (
+                last_test is not None
+                and saved_workspace_hash != _workspace_state_sha256(task.repo_path)
+            ):
+                last_test = None
+                self._trace(
+                    "checkpoint_test_invalidated",
+                    state.step_count,
+                    reason="workspace_state_changed",
+                )
         else:
             state = AgentState(
                 task=task,

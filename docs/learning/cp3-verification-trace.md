@@ -12,11 +12,19 @@
 
 当基线无法运行或失败型任务的基线意外通过时，评测会保留同一案例 ID、运行 ID 和 trace 文件，并以 `blocked` 结束。此状态不会计为 Agent 成功或测试失败。
 
+恢复任务时，只有检查点保存了工作区 SHA-256 且当前工作区仍匹配，才复用先前的成功测试结果。旧检查点缺少 SHA 或工作区已改变时，系统清除旧结果、记录失效原因并重新测试，避免把未经验证的补丁当作已通过。
+
 ## 验证
 
-运行 `python -m pytest tests/test_live_runner.py -q --basetemp .pytest-tmp-cp3`，本轮结果为 28 项通过。
+运行 CP-3 相关 Agent 与执行测试：
 
-新增用例检查基线、可见测试和隐藏测试的 ID、父子 span、异常类型及敏感输出不进入 trace。完整 CLI E2E 本轮有 7 项被宿主 Git/SSH 命名对象权限阻断；不能据此宣称 CLI 全通过。
+```powershell
+python -m pytest tests/test_agent.py tests/test_execute.py -q
+```
+
+本轮 77 项通过。上下文预算、CP-2 基准、沙箱命令、安全路径及关键工具并发回归组合为 157 项通过、1 项因宿主不允许创建 Windows junction 跳过。该结果不代表完整仓库测试全部通过。
+
+新增用例检查基线、可见测试和隐藏测试的 ID、父子 span、异常类型及敏感输出不进入 trace；恢复用例覆盖工作区变更和旧检查点缺少 SHA 两种情况。完整 CLI E2E 本轮有 7 项被宿主 Git/SSH 命名对象权限阻断；不能据此宣称 CLI 全通过。
 
 ## 亲手实验
 
