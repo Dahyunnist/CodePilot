@@ -2,17 +2,17 @@
 
 ## 可见测试基线
 
-在本机已缓存镜像上，对预算子集三题执行 exact-base 可见测试。容器使用 `--pull=never --network none --rm`；可见测试从宿主机只读挂载，先切换到冻结 base commit，再复制到临时容器。测试输出和镜像摘要记录在 `evals/public_cases/cp2/smoke/baseline-2026-11-15.json`。
+复核 `evals/public_cases/cp2/smoke/baseline-2026-11-15.json` 后，旧文字中的三项“预期基线失败”没有证据支持：三条记录当前都是 `status=blocked`、退出码 125。Docker 镜像预检未成功，因此没有完成摘要比较，也没有执行测试命令。当前可报告的是 3 项阻塞、0 项已执行基线测试；不能引用旧失败摘要，也不能称基线测试已复现。
 
-| 任务 | 结果 | 失败摘要 |
-| --- | --- | --- |
-| Django 10924 | 预期基线失败，2 tests | `TypeError`：`scandir` 收到 function |
-| pytest 5103 | 预期基线失败，1 failed / 71 deselected | `test_unroll_expression` 诊断断言失败 |
-| seaborn 2848 | 预期基线失败，1 failed / 72 deselected / 12 warnings | `test_hue_order` 抛出 `TypeError` |
+用下面命令重新生成一次离线报告：
 
-三题镜像 config digest 与冻结预算子集一致，且各镜像含对应 base commit。退出码 1 是缺陷复现的预期结果，不是 Agent 修复成功。没有调用模型、生成修复补丁、统计模型成本或执行 Agent 评分。因此这些记录只证明公开测试在冻结基线可运行并复现失败，不能证明 Agent 能修复三题。
+```powershell
+python scripts/run_cp2_base_smoke.py
+```
 
-仓库中的 runnable case 目录仍缺上游 `repo/`，所以 CP-2 正式 runner 仍无法对三题执行完整 baseline-treatment 配对。此次容器操作不写回宿主源码。
+runner 校验预算子集哈希、题目元数据、来源清单哈希、可见测试哈希、镜像 config digest 和容器内 base commit/tree。容器只用 `--pull=never --network none`。任一前置校验失败、Docker 启动失败或超时都会记为 `blocked`；只有确实执行测试命令并得到非零退出码，才记为 `expected_baseline_failure`。零退出码会记为 `unexpected_base_pass`。报告不调用模型，不尝试修复。
+
+用户已拉取的 seaborn-3010 镜像不属于当前三题预算子集；不能拿它替代 seaborn-2848 镜像或摘要。该离线基线也不等于 Agent 修复成功率或完整 CP-2 配对评测。
 
 ## 预算证据门禁
 

@@ -423,7 +423,7 @@
   "schema_version": 1,
   "source_archive_sha256": "9d159dd0e3e323b30657b38d727c7f0a56d64b147e166c3bd8205637a182ee98",
   "source_commit": "10ca84ffc56c2dd2d9dc4bd71b7b898e083500cd",
-  "source_tree_sha": "f71d163f3bec6192303f6781459aaa329d5a9da8",
+  "source_tree_sha": "b4f1860291efcf9923b7977bed74e34299ac4ebb",
   "generated_files": {
     "src/_pytest/_version.py": "e9f276f3036f19ddf29332a5a3d33a10f6d326fa7f5af046dfc419fb3769f915"
   }

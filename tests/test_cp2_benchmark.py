@@ -456,7 +456,7 @@ def test_cp2_budget_request_ceiling_uses_frozen_task_rows_not_claimed_count():
     assert reserve == Decimal("0.2308608")
 
 
-def test_cp2_exact_base_smoke_report_matches_budget_subset_and_is_not_agent_success():
+def test_cp2_recorded_base_smoke_does_not_claim_unexecuted_tests_as_failures():
     root = DEFAULT_BUDGET_SUBSET.parent
     report = json.loads(
         (root / "smoke" / "baseline-2026-11-15.json").read_text(encoding="utf-8")
@@ -476,9 +476,12 @@ def test_cp2_exact_base_smoke_report_matches_budget_subset_and_is_not_agent_succ
         assert row["image_config_digest"] == cases[row["task_id"]]["docker_image_config_digest"]
         assert row["base_commit"] == cases[row["task_id"]]["base_commit"]
         assert row["visible_test_sha256"] == case["visible_test_sha256"]
-        assert row["outcome"] == "expected_baseline_failure"
-        assert row["exit_code"] != 0
-        assert row["agent_repair_result"] is None
+        assert row["status"] in {"blocked", "expected_baseline_failure"}
+        if row["status"] == "blocked":
+            assert row["exit_code"] in (None, 125)
+        else:
+            assert row["exit_code"] not in (None, 0)
+        assert row.get("agent_repair_result") is None
 
 
 def test_cp2_budget_gate_requires_reconciled_usage_and_provider_balance():
