@@ -41,6 +41,13 @@
 - 审计还发现 `estimated_input_tokens` 虽在 OTel 安全字段白名单中，却被通用脱敏器识别成敏感 token 并替换为 `[REDACTED]`。现把该数值字段纳入安全 token 字段；测试确认估算值和上界导出，错误类型/失败类别可用，密钥和私有内容仍不导出。
 - NN 验证：`python -m pytest tests/test_tracing.py tests/test_run_graph.py -q`，**31 passed**。测试使用本地 OTel 替身；未调用模型、Docker 或外部 exporter。
 
+## Agent 实际事件链集成回归（2026-11-30）
+
+- 计划审计发现，原有 OTel 链测试直接调用 `TraceLogger.event()` 手动拼事件；虽然验证了父子 span 规则，但没有证明 Agent 实际执行会按同一 run/trace 关联 LLM 请求、工具选择/执行、patch 和测试。
+- 新增 `test_scripted_agent_links_model_tool_patch_and_test_spans`，运行真实 Agent 循环，使用本地脚本模型与工具替身执行 patch、`run_tests` 和最终总结。测试验证 model→tool→patch、model→测试的父子关系、span 结束状态，以及每个 OTel span 和 JSONL 事件的 `run_id`/`trace_id`。
+- NN 验证：`python -m pytest tests/test_tracing.py tests/test_run_graph.py -q`，**32 passed**；新增链路用例的单独筛选此前 **1 passed**。
+- 这只证明 Agent 事件发射与内存 OTel 替身间的关联；未启动真实模型、Docker 或生产 exporter，不证明实际 Docker 容器 span 与 collector 部署。
+
 ## Windows 链接权限与路径负例（2026-11-30）
 
 - 本机拒绝创建符号链接和 junction，旧越界读/写测试因此跳过。现回退到临时目录及 `Path.resolve` 替身，确定性模拟链接目标落在仓库外的情况。

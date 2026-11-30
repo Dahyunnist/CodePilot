@@ -1,7 +1,14 @@
 import json
 import pytest
 
-from codepilot.schemas import ToolCall, ToolResult
+from codepilot.schemas import (
+    FunctionSpec,
+    ModelReply,
+    Task,
+    ToolCall,
+    ToolResult,
+    ToolSpec,
+)
 from codepilot.tracing import TraceLogger
 from codepilot.agent import Agent
 
@@ -281,6 +288,115 @@ def test_opentelemetry_spans_cover_run_model_tools_and_writeback(tmp_path, monke
     rejected_trace.event("writeback_approval_decided", 1, approved=False)
     rejected_trace.event("run_finished", 1, status="needs_approval")
     assert rejected.spans[1].status is not None
+
+
+def test_scripted_agent_links_model_tool_patch_and_test_spans(tmp_path, monkeypatch):
+    from codepilot import tracing
+
+    monkeypatch.setattr(tracing.otel_trace, "set_span_in_context", lambda span: span)
+    otel = FakeTracer()
+    trace_path = tmp_path / "agent-span-chain.jsonl"
+    trace = TraceLogger(
+        trace_path,
+        "agent-span-run",
+        trace_id="agent-span-trace",
+        otel_tracer=otel,
+    )
+    specs = tuple(
+        ToolSpec(
+            function=FunctionSpec(
+                name=name,
+                description=name,
+                parameters={
+                    "type": "object",
+                    "properties": {},
+                    "required": [],
+                    "additionalProperties": False,
+                },
+            )
+        )
+        for name in ("apply_patch", "run_tests")
+    )
+
+    class ScriptedModel:
+        max_input_tokens_per_request = None
+
+        def __init__(self):
+            self.replies = [
+                ModelReply(
+                    tool_calls=[
+                        ToolCall(id="patch-1", name="apply_patch", arguments={})
+                    ],
+                    input_tokens=12,
+                    output_tokens=3,
+                ),
+                ModelReply(
+                    tool_calls=[
+                        ToolCall(id="test-1", name="run_tests", arguments={})
+                    ],
+                    input_tokens=20,
+                    output_tokens=3,
+                ),
+                ModelReply(text="修复并验证完成。", input_tokens=25, output_tokens=5),
+            ]
+
+        def complete(self, messages, tools=(), *, max_completion_tokens=None):
+            return self.replies.pop(0)
+
+    class ScriptedTools:
+        def read_tools(self):
+            return specs
+
+        def execute(self, call):
+            if call.name == "run_tests":
+                return ToolResult(tool_name=call.name, ok=True, exit_code=0)
+            if call.name == "git_diff":
+                return ToolResult(tool_name=call.name, ok=True, stdout="(no output)")
+            return ToolResult(tool_name=call.name, ok=True)
+
+    result = Agent(
+        ScriptedModel(),
+        ScriptedTools(),
+        tracer=trace,
+        run_id="agent-span-run",
+    ).run(
+        Task(
+            task_id="agent-span-chain",
+            repo_path=tmp_path,
+            instruction="修复合成缺陷并运行测试。",
+            test_command=["python", "-m", "pytest"],
+        )
+    )
+
+    assert result.status == "success"
+    root = next(span for span in otel.spans if span.name == "codepilot.run")
+    model_spans = [span for span in otel.spans if span.name == "codepilot.model.call"]
+    tool_spans = [span for span in otel.spans if span.name == "codepilot.tool.execute"]
+    patch_span = next(
+        span for span in otel.spans if span.name == "codepilot.workspace.patch"
+    )
+    patch_tool = next(
+        span for span in tool_spans if span.attributes["codepilot.tool"] == "apply_patch"
+    )
+    test_tool = next(
+        span for span in tool_spans if span.attributes["codepilot.tool"] == "run_tests"
+    )
+
+    assert len(model_spans) == 3
+    assert len(tool_spans) == 2
+    assert model_spans[0].context is root
+    assert patch_tool.context is model_spans[0]
+    assert patch_span.context is patch_tool
+    assert test_tool.context is model_spans[1]
+    assert all(span.ended for span in otel.spans)
+    assert all(
+        span.attributes.get("codepilot.run_id") == "agent-span-run"
+        and span.attributes.get("codepilot.trace_id") == "agent-span-trace"
+        for span in otel.spans
+    )
+    events = read_events(trace_path)
+    assert {event["run_id"] for event in events} == {"agent-span-run"}
+    assert {event["trace_id"] for event in events} == {"agent-span-trace"}
 
 
 def test_restarted_approval_decision_uses_linked_otel_span(tmp_path):
