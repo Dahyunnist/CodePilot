@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
@@ -28,6 +30,99 @@ def test_writeback_claim_is_atomic_across_concurrent_approvals(tmp_path):
         outcomes = list(pool.map(lambda _index: claim(), range(2)))
 
     assert sorted(outcomes) == [False, True]
+
+
+def test_sqlite_checkpoint_resumes_approval_in_new_process(tmp_path):
+    repo = Path(__file__).resolve().parents[1]
+    task_repo = tmp_path / "source"
+    task_repo.mkdir()
+    workspace_path = tmp_path / "workspace"
+    workspace_path.mkdir()
+    database = tmp_path / "state.sqlite"
+    marker = tmp_path / "applied.txt"
+    script = tmp_path / "durable_resume_child.py"
+    script.write_text(
+        """
+import json
+import sys
+from pathlib import Path
+from codepilot import run_graph
+from codepilot.schemas import RunResult, Task, ToolResult
+from codepilot.workspace import Workspace
+
+mode, root_text = sys.argv[1:]
+root = Path(root_text)
+patch = "diff --git a/app.py b/app.py\\n"
+run_id = "sqlite-restart-approval"
+database = root / "state.sqlite"
+source = root / "source"
+workspace_path = root / "workspace"
+marker = root / "applied.txt"
+test_runs = root / "test-runs.txt"
+run_graph._git_patch = lambda workspace, base: patch.encode()
+
+class FakeManager:
+    def apply_changes(self, workspace, *, expected_patch_sha256):
+        marker.write_text(expected_patch_sha256, encoding="utf-8")
+        return True
+
+class FakeAgent:
+    def run(self, task, *, progress_callback=None, resume_data=None):
+        return RunResult(
+            status="success", run_id=run_id, diff=patch,
+            test_result=ToolResult(tool_name="run_tests", ok=True, exit_code=0),
+        )
+
+def agent_factory(task, current_run_id, runtime):
+    return FakeAgent()
+
+def execute_test(self, call):
+    with test_runs.open("a", encoding="utf-8") as stream:
+        stream.write("run\\n")
+    return ToolResult(tool_name="run_tests", ok=True, exit_code=0)
+
+run_graph.ToolRegistry.execute = execute_test
+manager = FakeManager()
+if mode == "start":
+    task = Task(
+        task_id=run_id, repo_path=source, instruction="synthetic repair",
+        test_command=["python", "-m", "pytest"],
+    )
+    state = run_graph.start_durable_run(
+        database=database, manager=manager, agent_factory=agent_factory,
+        task=task,
+        workspace=Workspace(source=source, path=workspace_path, base_commit="a" * 40),
+        run_id=run_id, apply_to_repo=True,
+        runtime={"execution_mode": "host", "host_tests_approved": True},
+    )
+    print(json.dumps({"pending": "__interrupt__" in state}))
+else:
+    state = run_graph.resume_durable_run(
+        database=database, manager=manager, agent_factory=agent_factory,
+        run_id=run_id, approved=True,
+    )
+    print(json.dumps({"delivery": state.get("delivery")}))
+""".lstrip(),
+        encoding="utf-8",
+    )
+
+    started = subprocess.run(
+        [sys.executable, str(script), "start", str(tmp_path)],
+        cwd=repo, env={**os.environ, "PYTHONPATH": str(repo)},
+        capture_output=True, text=True,
+    )
+    assert started.returncode == 0, started.stderr
+    assert json.loads(started.stdout)["pending"] is True
+    assert not marker.exists()
+
+    resumed = subprocess.run(
+        [sys.executable, str(script), "resume", str(tmp_path)],
+        cwd=repo, env={**os.environ, "PYTHONPATH": str(repo)},
+        check=True, capture_output=True, text=True,
+    )
+    assert json.loads(resumed.stdout)["delivery"] == "applied"
+    assert marker.read_text(encoding="utf-8")
+    assert (tmp_path / "test-runs.txt").read_text(encoding="utf-8").splitlines() == ["run"]
 
 
 def test_pending_approval_output_shows_expiration(tmp_path, capsys):

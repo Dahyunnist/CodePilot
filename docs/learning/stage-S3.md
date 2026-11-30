@@ -25,6 +25,14 @@
 - 定向验证：`python -m pytest tests/test_run_graph.py -q`，**4 passed**。仅合成临时目录，不调用模型或容器。
 - Docker 只提供资源和 namespace 限制，不是强隔离边界；Docker Desktop 与宿主内核仍可信。此项测试不证明恶意仓库代码在生产环境安全。
 
+## SQLite 审批检查点跨进程恢复（2026-11-30）
+
+- 旧覆盖在同一进程中暂停并恢复 durable graph；没有证明 SQLite 检查点关闭后，另一进程能恢复同一审批状态。
+- 新增 `test_sqlite_checkpoint_resumes_approval_in_new_process`：子进程 A 创建真实 SQLite/LangGraph 检查点并暂停于审批节点；进程退出后，子进程 B 重开数据库、批准并完成回写。合成 Agent、工具和回写管理器均为本地替身，不请求模型或外部服务。
+- 测试确认进程 A 未写回；进程 B 从持久化状态恢复，完成重新测试并仅执行一次回写。初次子进程测试因脚本未继承项目导入路径而失败；设置测试专用 `PYTHONPATH` 后通过。
+- NN 验证：`python -m pytest tests/test_run_graph.py -q`，**6 passed**。
+- 该结果只验证已提交 SQLite 审批暂停点的进程重启恢复；未模拟进程在任意 graph node 执行中崩溃，也未验证跨机器或多实例生产部署。
+
 ## Windows 链接权限与路径负例（2026-11-30）
 
 - 本机拒绝创建符号链接和 junction，旧越界读/写测试因此跳过。现回退到临时目录及 `Path.resolve` 替身，确定性模拟链接目标落在仓库外的情况。
@@ -57,7 +65,7 @@
 ## 阶段矩阵
 
 - 已证：路径穿越/敏感文件拒绝、符号链接别名过滤、超时清理保留原错误、审批拒绝/过期/重放、trace 敏感字段脱敏、恢复后测试状态按工作区哈希失效。
-- 未证：独立外部安全审计、生产 OTLP 部署、SQLite/LangGraph 中断节点的真实崩溃恢复、跨机器/多进程生产部署中的完整故障恢复。
+- 未证：独立外部安全审计、生产 OTLP 部署、SQLite/LangGraph 任意 graph node 执行中崩溃恢复、跨机器/多实例生产部署中的完整故障恢复。
 - CP-2 阻塞保留：5 个 Docker 镜像缺失；原始 SWE-bench 数据、完整可见测试节点来源、历史运行参数和完整 run manifest 未核证。H2 strict 仍为 0/4，H3 配对仍无效；本轮未运行 CP-2 基准。
 
 ## 小实验
