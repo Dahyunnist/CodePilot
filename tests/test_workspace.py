@@ -1,10 +1,11 @@
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from codepilot.workspace import WorkspaceError, WorkspaceManager
+from codepilot.workspace import Workspace, WorkspaceError, WorkspaceManager
 
 
 def init_repo(path) -> None:
@@ -197,3 +198,32 @@ def test_workspace_rejects_tracked_cloud_credentials(tmp_path) -> None:
 
     with pytest.raises(WorkspaceError, match="tracks sensitive"):
         WorkspaceManager(tmp_path / "workspaces").prepare(source, "run")
+
+
+def test_workspace_applies_patch_to_unchanged_source_once(tmp_path) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    init_repo(source)
+    file = source / "app.py"
+    file.write_text("value = 1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=source, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "baseline"], cwd=source, check=True)
+
+    workspace_path = tmp_path / "workspace"
+    shutil.copytree(source, workspace_path)
+    file_in_workspace = workspace_path / "app.py"
+    file_in_workspace.write_text("value = 2\n", encoding="utf-8")
+    workspace = Workspace(
+        source=source,
+        path=workspace_path,
+        base_commit=subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=source, check=True,
+            capture_output=True, text=True,
+        ).stdout.strip(),
+    )
+    manager = WorkspaceManager(tmp_path / "workspaces")
+
+    assert manager.apply_changes(workspace) is True
+    assert file.read_text(encoding="utf-8") == "value = 2\n"
+    with pytest.raises(WorkspaceError, match="source repository changed"):
+        manager.apply_changes(workspace)

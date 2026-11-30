@@ -88,3 +88,7 @@ Manifest 明确 `paired_model_experiment=false`，真实模型样本数为 0，�
 命令：`python -m pytest tests/test_cli_e2e.py -k cli_scripted_skills_match_frozen_manifest_and_failure_paths -q`，**1 passed**；Skill/消融定向集：`python -m pytest tests/test_skills.py tests/test_skill_ablation.py tests/test_agent.py -k 'skill or ablation' -q`，**12 passed, 64 deselected**。
 
 这些结果只证明 CLI、白名单与 scripted 交互契约在固定脚本下可运行。Scripted model 不作推理，结果不能当真实模型成功率、Skill 提升幅度或生产仓库收益；没有伪造成本或提升数据。
+
+## 源仓回写回归（2026-11-30）
+
+新增 `tests/test_workspace.py::test_workspace_applies_patch_to_unchanged_source_once`，使用临时合成 Git 仓库和文件副本，验证 `WorkspaceManager.apply_changes()` 成功应用一次，并在源仓变化后拒绝重复写回。定向测试 **1 passed**。整个 `tests/test_workspace.py` 有 **4 passed、2 failed**；两项失败在 Windows Git `sh.exe` 启动时报 `NtCreateDirectoryObject ... 0xC0000022`，因此本环境未能验证 `WorkspaceManager.prepare()` 的克隆隔离。该失败不计作产品回归通过。
