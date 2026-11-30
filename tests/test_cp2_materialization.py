@@ -1,3 +1,6 @@
+import json
+from pathlib import Path
+
 from evals.public_cases.cp2_materialization import validate_materialization
 
 
@@ -12,6 +15,8 @@ def _manifest():
                 "visible_tests_sha256": "c" * 64,
                 "hidden_test_patch_sha256": "d" * 64,
                 "docker_image_digest": f"swebench/sample-{index}@sha256:" + "e" * 64,
+                "local_image_cached": True,
+                "observed_local_image_digest": f"swebench/sample-{index}@sha256:" + "e" * 64,
                 "runtime": {"python": "python", "timeout_seconds": 120},
                 "hidden_test_scope": "independent_verification_only",
                 "agent_workspace_has_hidden_tests": False,
@@ -19,6 +24,7 @@ def _manifest():
         )
     return {
         "dataset": "SWE-bench/SWE-bench_Lite",
+        "dataset_revision": "SWE-bench/SWE-bench_Lite:test",
         "dataset_sha256": "f" * 64,
         "split": "test",
         "samples": samples,
@@ -32,6 +38,45 @@ def test_five_complete_synthetic_materializations_pass():
     assert result["ready_count"] == 5
     assert result["blocked_count"] == 0
     assert result["model_calls"] == result["downloads"] == 0
+
+
+def test_missing_local_image_stably_blocks_sample():
+    manifest = _manifest()
+    manifest["samples"][3]["local_image_cached"] = False
+    manifest["samples"][3]["observed_local_image_digest"] = None
+
+    result = validate_materialization(manifest)
+
+    assert result["status"] == "blocked"
+    assert result["ready_count"] == 4
+    assert result["blocked_count"] == 1
+    assert "synthetic-3:local_image_cache:missing" in result["blockers"]
+
+
+def test_real_public_five_sample_manifest_is_blocked_without_artifacts():
+    path = Path("evals/public_cases/cp2/five-sample-materialization.json")
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+
+    result = validate_materialization(manifest)
+
+    assert result["sample_count"] == 5
+    assert result["status"] == "blocked"
+    assert result["ready_count"] == 0
+    assert result["blocked_count"] == 5
+    assert result["downloads"] == result["model_calls"] == 0
+    assert sum("local_image_cache:missing" in blocker for blocker in result["blockers"]) == 5
+
+
+def test_dataset_revision_and_observed_image_digest_must_match():
+    manifest = _manifest()
+    manifest["dataset_revision"] = "SWE-bench/SWE-bench_Lite:train"
+    manifest["samples"][1]["observed_local_image_digest"] = "f" * 64
+
+    result = validate_materialization(manifest)
+
+    assert result["status"] == "blocked"
+    assert "dataset_revision:missing_or_unexpected" in result["blockers"]
+    assert "synthetic-1:local_image_digest:mismatch" in result["blockers"]
 
 
 def test_missing_artifact_blocks_sample_and_never_skips_it():

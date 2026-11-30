@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import argparse
+import json
 import re
+from pathlib import Path
 from typing import Any
 
 
 EXPECTED_SAMPLE_COUNT = 5
 EXPECTED_DATASET = "SWE-bench/SWE-bench_Lite"
+EXPECTED_DATASET_REVISION = "SWE-bench/SWE-bench_Lite:test"
 EXPECTED_SPLIT = "test"
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _GIT_SHA = re.compile(r"^[0-9a-f]{40}$")
@@ -48,6 +52,8 @@ def validate_materialization(manifest: dict[str, Any]) -> dict[str, Any]:
 
     if manifest.get("dataset") != EXPECTED_DATASET:
         blockers.append("dataset_source:missing_or_unexpected")
+    if manifest.get("dataset_revision") != EXPECTED_DATASET_REVISION:
+        blockers.append("dataset_revision:missing_or_unexpected")
     if manifest.get("split") != EXPECTED_SPLIT:
         blockers.append("dataset_split:missing_or_unexpected")
     if not _SHA256.fullmatch(str(manifest.get("dataset_sha256", ""))):
@@ -75,6 +81,10 @@ def validate_materialization(manifest: dict[str, Any]) -> dict[str, Any]:
         image_digest = sample.get("docker_image_digest", "")
         if not isinstance(image_digest, str) or not _IMAGE_DIGEST.fullmatch(image_digest):
             row_blockers.append("docker_image_digest:missing_or_unpinned")
+        if sample.get("local_image_cached") is not True:
+            row_blockers.append("local_image_cache:missing")
+        elif sample.get("observed_local_image_digest") != image_digest:
+            row_blockers.append("local_image_digest:mismatch")
         runtime = sample.get("runtime")
         if not isinstance(runtime, dict) or not runtime.get("python"):
             row_blockers.append("runtime_python:missing")
@@ -106,3 +116,17 @@ def validate_materialization(manifest: dict[str, Any]) -> dict[str, Any]:
         "model_calls": 0,
         "downloads": 0,
     }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--manifest", type=Path, required=True)
+    args = parser.parse_args()
+    manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
+    result = validate_materialization(manifest)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0 if result["status"] == "ready" else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -28,6 +28,28 @@ NN Conda 环境运行 `python -m pytest tests/test_cp2_repro_audit.py -q`：**6 
 
 新增 `evals/public_cases/cp2_materialization.py`：要求恰好 5 个样本，并逐样本验证 dataset 来源/SHA/split、base commit、snapshot SHA、可见测试 SHA、hidden-test patch SHA、immutable Docker image digest、Python/timeout runtime 参数，以及 hidden-test 与 Agent workspace 隔离。任何一项缺失、重复任务或 raw patch 正文都会返回 `blocked`，不跳过样本。
 
-2026-11-30 仅对五个候选 tag 执行本地 `docker image inspect`，没有下载或启动容器。当前五个都返回未找到：Django-10924、pytest-5103、xarray-3364、seaborn-3010、scikit-learn-10508。因此本轮真实五样本清单仍 **blocked**。合成 fixture 只验证门禁行为，不是 SWE-bench 物料化证据。
+### 数据来源与冻结五题
 
-`NN` 环境：`python -m pytest tests/test_cp2_materialization.py -q`，合成完整 fixture 通过；镜像缺失、split 错误、hidden-test 泄漏和内容字段均阻塞。`model_calls=0`、`downloads=0`。真实 H2 仍 strict **0/4**；基准未通过。
+- 数据集：`SWE-bench/SWE-bench_Lite`，revision `SWE-bench/SWE-bench_Lite:test`，split `test`。
+- 上游数据源 SHA-256：`5cb74f0feb564d6c6bf3f51725384ca646b854d2713d62e86227a29af61d1a92`；SWE-bench 代码 revision：`02e7a74ffd0b707aab73d203fe87bdc7c76afc8e`。
+- 冻结选择清单 SHA-256：`f5455478b96a55ed2504a90fe113c483185ef9e62f4ec3cd65281034818f7700`。安全分支只保存五题公开身份、许可、base commit、PR 地址、题面摘要哈希和 image tag；不含题面正文、补丁正文或隐藏测试列表。
+- 五题参数见 `evals/public_cases/cp2/five-sample-materialization.json`。五个任务为 Django-10924、pytest-5103、xarray-3364、seaborn-3010、scikit-learn-10508。物化快照 SHA、可见测试 SHA、镜像 digest、Python 命令和隔离证明都标为缺失；每题 timeout 记录为历史物化器默认值 120 秒，不代表完整 benchmark 运行预算。
+- 缺本地原始数据集文件及其文件 SHA、hidden-test patch 摘要、可见测试源码，以及历史逐次模型/Token/步数预算。manifest 将 `dataset_source_sha256` 记录的上游来源摘要与 `dataset_sha256: null` 分开；不能用上游来源摘要冒充本地下载文件哈希。
+
+### 本机命令
+
+当前安全分支含门禁，不含原始数据和 `prepare_swebench_lite` 物化模块。用此命令复核五题 manifest；预期返回码 `2`、状态 `blocked`，不会调用模型或下载镜像：
+
+```powershell
+python -m evals.public_cases.cp2_materialization --manifest evals/public_cases/cp2/five-sample-materialization.json
+```
+
+完整物化仅在本机已备好并审查原始数据文件后，于含物化器的原仓执行。下列命令记录原工具参数，不在此轮执行；不能在当前安全分支直接运行：
+
+```powershell
+python -m evals.public_cases.prepare_swebench_lite --dataset <本地原始数据文件> --manifest evals/public_cases/cp2/frozen-selection.json --output <本地临时目录> --task-ids django__django-10924 pytest-dev__pytest-5103 pydata__xarray-3364 mwaskom__seaborn-3010 scikit-learn__scikit-learn-10508
+```
+
+2026-11-30 对上述五个 image tag 只执行本机 `docker image inspect`，五个都未找到。未下载、未启动容器。完整 CP-2 仍 **blocked**。
+
+`NN` 环境：`python -m pytest tests/test_cp2_materialization.py tests/test_cp2_repro_audit.py -q`。合成完整 fixture 通过；实际五题 manifest 稳定阻塞且五题均未跳过；数据集 revision、镜像缓存与镜像 digest mismatch 都有回归覆盖。验证命令输出 `model_calls=0`、`downloads=0`。真实 H2 仍 strict **0/4**；基准未通过。
