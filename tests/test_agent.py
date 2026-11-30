@@ -1,5 +1,8 @@
 from collections.abc import Sequence
 import json
+import os
+import subprocess
+import sys
 import time
 from types import SimpleNamespace
 
@@ -591,6 +594,99 @@ def test_resume_retests_successful_checkpoint_when_workspace_is_unverified(
         assert invalidations[0]["reason"] == (
             "workspace_state_changed" if checkpoint_state == "changed" else "workspace_state_unknown"
         )
+
+
+@pytest.mark.parametrize("checkpoint_state", ["changed", "missing"])
+def test_checkpoint_file_restarts_in_new_process_and_retests(
+    checkpoint_state, tmp_path
+):
+    class SimulatedProcessExit(Exception):
+        pass
+
+    source = tmp_path / "app.py"
+    source.write_text("VALUE = 1\n", encoding="utf-8")
+    current_task = task(tmp_path)
+    checkpoint_path = tmp_path / "checkpoint.json"
+
+    def persist_and_stop(snapshot):
+        if snapshot.get("last_test") is not None:
+            checkpoint_path.write_text(json.dumps(snapshot), encoding="utf-8")
+            raise SimulatedProcessExit
+
+    first = Agent(
+        ScriptedModel(
+            [ModelReply(tool_calls=[ToolCall(id="first-test", name="run_tests", arguments={})])]
+        ),
+        StubTools(),
+    )
+    with pytest.raises(SimulatedProcessExit):
+        first.run(current_task, progress_callback=persist_and_stop)
+
+    if checkpoint_state == "changed":
+        source.write_text("VALUE = 2\n", encoding="utf-8")
+    else:
+        checkpoint = json.loads(checkpoint_path.read_text(encoding="utf-8"))
+        checkpoint.pop("workspace_state_sha256")
+        checkpoint_path.write_text(json.dumps(checkpoint), encoding="utf-8")
+
+    worker = r'''
+import json
+import sys
+from pathlib import Path
+from codepilot.agent import Agent
+from codepilot.schemas import ModelReply, Task, ToolCall, ToolResult
+
+checkpoint_path, repo_path, calls_path, trace_path = map(Path, sys.argv[1:])
+checkpoint = json.loads(checkpoint_path.read_text(encoding="utf-8"))
+
+class Model:
+    def __init__(self):
+        self.calls = 0
+    def complete(self, messages, tools=(), *, max_completion_tokens=None):
+        self.calls += 1
+        if self.calls == 1:
+            return ModelReply(tool_calls=[ToolCall(id="restart-test", name="run_tests", arguments={})])
+        return ModelReply(text="恢复后验证完成。")
+
+class Tools:
+    specs = ()
+    def read_tools(self):
+        return self.specs
+    def execute(self, call):
+        if call.name == "run_tests":
+            with calls_path.open("a", encoding="utf-8") as stream:
+                stream.write("run_tests\n")
+            return ToolResult(tool_name="run_tests", ok=True, exit_code=0)
+        return ToolResult(tool_name=call.name, ok=True)
+
+task = Task.model_validate(checkpoint["agent_state"]["task"])
+result = Agent(Model(), Tools(), tracer=__import__("codepilot.tracing", fromlist=["TraceLogger"]).TraceLogger(trace_path, "restart-run")).run(task, resume_data=checkpoint)
+print(result.status)
+'''
+    worker_path = tmp_path / "restart_worker.py"
+    worker_path.write_text(worker, encoding="utf-8")
+    calls_path = tmp_path / "test-calls.txt"
+    trace_path = tmp_path / "restart-trace.jsonl"
+    project_root = os.fspath(__import__("pathlib").Path(__file__).parents[1])
+    child = subprocess.run(
+        [sys.executable, os.fspath(worker_path), os.fspath(checkpoint_path),
+         os.fspath(tmp_path), os.fspath(calls_path), os.fspath(trace_path)],
+        cwd=project_root,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PYTHONPATH": project_root},
+        check=False,
+        timeout=30,
+    )
+
+    assert child.returncode == 0, child.stdout + child.stderr
+    assert child.stdout.strip() == "success"
+    assert calls_path.read_text(encoding="utf-8").splitlines() == ["run_tests"]
+    events = [json.loads(line) for line in trace_path.read_text(encoding="utf-8").splitlines()]
+    invalidation = next(item for item in events if item["event"] == "checkpoint_test_invalidated")
+    assert invalidation["reason"] == (
+        "workspace_state_changed" if checkpoint_state == "changed" else "workspace_state_unknown"
+    )
 
 
 def test_agent_requires_retest_after_successful_patch(tmp_path) -> None:

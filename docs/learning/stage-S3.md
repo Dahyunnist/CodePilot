@@ -10,13 +10,15 @@
 - `tests/test_agent.py::test_resume_retests_successful_checkpoint_when_workspace_is_unverified` 现覆盖三态：无哈希和不匹配哈希均重新测试；匹配哈希不重复测试。
 - 三种情况均使用临时合成仓库、脚本模型与 StubTools。未启动真实模型或容器。
 - 定向命令：`python -m pytest tests/test_agent.py -k 'resume_retests_successful_checkpoint_when_workspace_is_unverified' -q`，**3 passed, 56 deselected**。
+- 新增跨进程文件恢复回归：进程 A 将成功测试 checkpoint 写入临时 JSON 后退出；进程 B 从文件读取并恢复。工作区变化或哈希缺失时，进程 B 记录失效原因并再次调用测试。命令：`python -m pytest tests/test_agent.py -k 'checkpoint_file_restarts_in_new_process_and_retests' -q`，**2 passed, 59 deselected**。
+- 子进程测试初次失败两次：先因工作目录未加入 `PYTHONPATH` 无法导入项目；修正后又因新建 Task 的 ID 与 checkpoint 不同而按设计拒绝恢复。测试现从 checkpoint 恢复原 Task，再次通过。
 
 ## 失败路径与边界
 
 - 无哈希：旧测试结果作废，重新测试；trace 原因 `workspace_state_unknown`。
 - 哈希不匹配：旧测试结果作废，重新测试；trace 原因 `workspace_state_changed`。
 - 哈希匹配：复用旧测试结果，不触发测试工具。
-- 该回归验证 Agent 内存恢复路径；未验证进程崩溃后的真实磁盘 checkpoint、第三方 checkpoint 存储或恶意存储篡改。
+- 该回归验证跨进程 JSON checkpoint 与 Agent 恢复路径；未验证 SQLite/LangGraph 中断节点的真实崩溃恢复或恶意存储篡改。
 
 ## 阶段矩阵
 
