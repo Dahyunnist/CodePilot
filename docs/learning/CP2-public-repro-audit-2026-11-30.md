@@ -23,3 +23,11 @@ NN Conda 环境运行 `python -m pytest tests/test_cp2_repro_audit.py -q`：**6 
 ## 阻塞
 
 完整 CP-2 重现仍 blocked：缺 5 个镜像；原始 SWE-bench 数据与完整可见测试节点来源未进入安全分支；历史运行参数及完整 manifest 未核验。不得把源码归档探测等同于 benchmark baseline 或真实修复成功率。
+
+## 五样本物料化门禁
+
+新增 `evals/public_cases/cp2_materialization.py`：要求恰好 5 个样本，并逐样本验证 dataset 来源/SHA/split、base commit、snapshot SHA、可见测试 SHA、hidden-test patch SHA、immutable Docker image digest、Python/timeout runtime 参数，以及 hidden-test 与 Agent workspace 隔离。任何一项缺失、重复任务或 raw patch 正文都会返回 `blocked`，不跳过样本。
+
+2026-11-30 仅对五个候选 tag 执行本地 `docker image inspect`，没有下载或启动容器。当前五个都返回未找到：Django-10924、pytest-5103、xarray-3364、seaborn-3010、scikit-learn-10508。因此本轮真实五样本清单仍 **blocked**。合成 fixture 只验证门禁行为，不是 SWE-bench 物料化证据。
+
+`NN` 环境：`python -m pytest tests/test_cp2_materialization.py -q`，合成完整 fixture 通过；镜像缺失、split 错误、hidden-test 泄漏和内容字段均阻塞。`model_calls=0`、`downloads=0`。真实 H2 仍 strict **0/4**；基准未通过。
