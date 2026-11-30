@@ -518,7 +518,7 @@ def test_workspace_state_hash_invalidates_stale_checkpoint_test_result(tmp_path)
     assert _workspace_state_sha256(tmp_path) != initial
 
 
-@pytest.mark.parametrize("checkpoint_state", ["changed", "missing"])
+@pytest.mark.parametrize("checkpoint_state", ["changed", "missing", "matching"])
 def test_resume_retests_successful_checkpoint_when_workspace_is_unverified(
     checkpoint_state, tmp_path
 ):
@@ -555,19 +555,22 @@ def test_resume_retests_successful_checkpoint_when_workspace_is_unverified(
 
     if checkpoint_state == "changed":
         source.write_text("VALUE = 2\n", encoding="utf-8")
-    else:
+    elif checkpoint_state == "missing":
         stored.pop("workspace_state_sha256")
 
     resumed_tools = CountingTestTools()
     trace_path = tmp_path / "resume-trace.jsonl"
-    resumed_model = ScriptedModel(
-        [
+    resumed_replies = (
+        [ModelReply(text="工作区未变，恢复旧测试证据。")]
+        if checkpoint_state == "matching"
+        else [
             ModelReply(
                 tool_calls=[ToolCall(id="resume-test", name="run_tests", arguments={})]
             ),
             ModelReply(text="恢复后重新验证完成。"),
         ]
     )
+    resumed_model = ScriptedModel(resumed_replies)
     result = Agent(
         resumed_model,
         resumed_tools,
@@ -575,15 +578,19 @@ def test_resume_retests_successful_checkpoint_when_workspace_is_unverified(
     ).run(current_task, resume_data=stored)
 
     assert result.status == "success"
-    assert resumed_tools.test_calls == 1
-    invalidation = next(
+    assert resumed_tools.test_calls == (0 if checkpoint_state == "matching" else 1)
+    invalidations = [
         json.loads(line)
         for line in trace_path.read_text(encoding="utf-8").splitlines()
         if json.loads(line)["event"] == "checkpoint_test_invalidated"
-    )
-    assert invalidation["reason"] == (
-        "workspace_state_changed" if checkpoint_state == "changed" else "workspace_state_unknown"
-    )
+    ]
+    if checkpoint_state == "matching":
+        assert invalidations == []
+    else:
+        assert len(invalidations) == 1
+        assert invalidations[0]["reason"] == (
+            "workspace_state_changed" if checkpoint_state == "changed" else "workspace_state_unknown"
+        )
 
 
 def test_agent_requires_retest_after_successful_patch(tmp_path) -> None:
