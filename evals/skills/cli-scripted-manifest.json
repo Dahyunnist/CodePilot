@@ -17,7 +17,7 @@
       "case_id": "cli-pytest-failure-triage",
       "skill_id": "pytest-failure-triage",
       "repository_fixture": "evals/cases/parse-config/repo",
-      "repository_tree_sha256": "5ba071dcc6593f32e892830c470facbfba271b864d58ecabf5bec87829c4696c",
+      "repository_tree_sha256": "58ae6316390ea72a1cf9666bb754f2f5944f5846da1f922aa1b4197dbf458437",
       "instruction": "修复 parse_config 空输入和空白行处理错误，保留其他解析行为。",
       "test_command": ["python", "-m", "pytest", "tests", "-q"],
       "budget": {"max_steps": 10, "max_test_attempts": 3, "max_total_tokens": 18000},
@@ -69,5 +69,5 @@
     }
   ],
   "interpretation": "按不同任务分别检查 CLI 和 Skill 契约；没有无 Skill 对照组，不是模型能力对照或成功率结果。",
-  "manifest_sha256": "21ef4508cb92edfbdd8faf33b1336e1b2f540d8aa5810be93af7ee7fa65ed500"
+  "manifest_sha256": "9bc952ab3df80f8a92313d1ec7a132a6edb93a060089c21b911271231835f320"
 }

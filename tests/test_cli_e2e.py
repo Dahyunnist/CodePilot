@@ -180,9 +180,22 @@ def fixture_tree_sha256(root: Path) -> str:
     for path in sorted(root.rglob("*")):
         if path.is_file() and not ({".git", "__pycache__", ".pytest_cache"} & set(path.parts)):
             relative = path.relative_to(root).as_posix()
-            files[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
+            content = path.read_bytes().replace(b"\r\n", b"\n")
+            files[relative] = hashlib.sha256(content).hexdigest()
     canonical = json.dumps(files, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def test_fixture_tree_sha256_ignores_windows_checkout_line_endings(tmp_path):
+    root = tmp_path / "fixture"
+    root.mkdir()
+    fixture_file = root / "sample.py"
+    fixture_file.write_bytes(b"first\nsecond\n")
+    lf_digest = fixture_tree_sha256(root)
+
+    fixture_file.write_bytes(b"first\r\nsecond\r\n")
+
+    assert fixture_tree_sha256(root) == lf_digest
 
 
 def test_cli_validates_model_config_before_creating_workspace(

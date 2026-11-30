@@ -36,8 +36,11 @@ CP-2 既有 H2 strict **0/4**、H3 配对无效属于旧评测报告结论，不
 - `evals/skills/ablation.py` 是确定性工具选择投影，不执行 Agent；它显式标记 `model_calls=0`。当前安全分支没有 `evals/live_runner.py`。CP-2 审计输出 `per_run_parameters=null`，且列明无完整历史运行 manifest。
 - `evals/manifest.py` 只是完成运行的严格 schema builder/validator；它没有 run ID、真实 runner 上下文或 blocked 状态接口。prompt/tool schema 和 scorer 哈希可在未来 runner 调用点计算；host runtime digest、真实模型身份/成本等不能从测试契约推断。当前 builder 对未知的必需运行值也不接受 null，因此无法如实产出一份完整但 blocked 的逐次 manifest。
 - 结论：本轮不接线、不把 fixture SHA 当 runtime/model/gold SHA，也不生成虚假的逐次 run。待单独抽取 `evals` 下可运行的 scripted harness：运行结束后从实际配置计算可得哈希，未知字段写 null 并标记 blocked；再把相同 manifest hook 接入 real runner，并为两者共用严格字段校验和敏感字段负例。
-- 重跑 `tests/test_cli_e2e.py -k cli_scripted_skills_match_frozen_manifest_and_failure_paths` 时，测试在执行 scripted 轨迹前失败：API fixture 当前树 SHA 为 `90b09c363625325b459f9c4a28482d0da1b0e85ebe761631318b002e5707f559`，冻结值为 `bc0b1a260d79311a2575c5296aecf4ec151d9d7c4af7adcabf14c6cc554a776f`。未改 fixture 或 SHA；旧记录的 1 passed 不代表当前树复验通过。
-- Scripted harness 落地前，当前复验仍为 `model_calls=0`、`remote_model_calls=0`、`container_runs=0`；CP-2 仍 blocked，真实模型指标和费用为 null。未调用模型、Docker 或外部服务。`tests/test_eval_scoring.py` **15 passed**，`tests/test_cp2_repro_audit.py` **6 passed**。
+- 后续复核确认哈希差异来自 Windows `core.autocrlf=true`：工作树把 Git 中的 LF 内容转成 CRLF。原哈希函数直接散列工作树字节，因而同一冻结 fixture 在不同平台得出不同 SHA。独立从基线提交 `87cb1aa` 的 Git blob 计算规范哈希：parse-config 为 `58ae6316390ea72a1cf9666bb754f2f5944f5846da1f922aa1b4197dbf458437`，API fixture 为 `bc0b1a260d79311a2575c5296aecf4ec151d9d7c4af7adcabf14c6cc554a776f`。
+- `fixture_tree_sha256` 现先将 CRLF 规范成 LF，再散列文件；清单中的 parse-config SHA 已更新为 Git blob 哈希，并重算顶层 `manifest_sha256`。新增回归验证 LF 与 CRLF 工作树得到相同树 SHA。fixture 任务内容未改，也未改用其他任务。
+- 哈希回归与 CLI scripted 契约定向复验：`python -m pytest tests/test_cli_e2e.py -k "fixture_tree_sha256_ignores_windows_checkout_line_endings or cli_scripted_skills_match_frozen_manifest_and_failure_paths" -q --basetemp <short-temp-dir>`，**2 passed**。CP-4 Skill、消融和评分合同：`python -m pytest tests/test_skills.py tests/test_skill_ablation.py tests/test_eval_scoring.py -q --basetemp <short-temp-dir>`，**28 passed**。短临时目录用于规避 Windows Git 文件名长度限制。
+- 完整 `tests/test_cli_e2e.py` 为 **5 passed、7 failed**。7 个失败都发生在 Git 子进程访问 SSH/仓库时，错误为 `NtCreateDirectoryObject ... 0xC0000022`，随后报告 `fatal: Could not read from remote repository.`；未能完成这些写回/MCP 路径验收。目标 scripted 契约测试已独立通过，不能据此宣称整个 CLI e2e 通过。
+- Scripted harness 落地前，真实模型评测仍未执行：`model_calls=0`、`remote_model_calls=0`、`container_runs=0`；CP-2 仍 blocked，真实模型指标和费用为 null。本轮不调用模型、Docker 或外部服务。
 
 ## 验证与失败路径
 
