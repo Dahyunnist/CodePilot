@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "kind": "benchmark_run_manifest",
+  "status": "not_executed",
+  "execution_status": "blocked",
+  "evidence_kind": null,
+  "project": "CodePilot",
+  "git_sha": null,
+  "run_id": null,
+  "dataset": {
+    "name": "SWE-bench/SWE-bench_Lite",
+    "revision": "SWE-bench/SWE-bench_Lite:test",
+    "split": "test",
+    "source_manifest_sha256": "f5455478b96a55ed2504a90fe113c483185ef9e62f4ec3cd65281034818f7700",
+    "sha256": null,
+    "task_count": 5
+  },
+  "model": null,
+  "prompt_sha256": null,
+  "tool_schema_sha256": null,
+  "runtime_digest": null,
+  "budget": {
+    "max_steps": null,
+    "max_test_attempts": null,
+    "max_tokens": null
+  },
+  "scorer_sha256": null,
+  "gold_source": {
+    "name": null,
+    "sha256": null
+  },
+  "cost_usd": null,
+  "model_calls": 0,
+  "container_runs": 0,
+  "result": null,
+  "blocked_reasons": [
+    "no_standalone_evaluation_runner",
+    "original_dataset_and_dataset_file_sha256_missing",
+    "five_required_docker_images_not_cached_at_last_audit",
+    "per_run_model_budget_and_runtime_digest_unknown",
+    "no_independent_gold_provenance_for_a_run"
+  ],
+  "manifest_sha256": "727a7a09b04ecee6737574538a454fc9cd8f9c9feead9fb2edfa9c6f46f581dd"
+}

@@ -71,3 +71,19 @@ python -m evals.public_cases.prepare_swebench_lite --dataset <本地原始数据
 校验器现输出 `blocked_reasons` 对象数组；每项含 `scope`、`field`、`reason`、`code`，样本原因另含 `sample_index` 和真实 `task_id`（若存在）。原 `blockers` 字符串列表保留兼容。缺少 dataset revision、可见测试清单摘要、hidden-test patch SHA、固定镜像 digest、Python/timeout 参数时，各字段分别产生原因。无效样本行保留在 `samples` 中，`task_id` 为 `null`；不造占位 ID，也不跳过行。合成回归检查五行完整性与各类缺项同时报告。
 
 复测：`tests/test_cp2_materialization.py tests/test_cp2_repro_audit.py` **17 passed**。本机五题清单仍为 5/5 blocked；`model_calls=0`、`downloads=0`。缺失数据和镜像仍阻断真实复现。
+
+## 未执行 run manifest 与实验前置条件（2026-11-30）
+
+新增 `evals/public_cases/cp2/not-executed-run-manifest.json`，明确 `status=not_executed`、`execution_status=blocked`、`model_calls=0`、`container_runs=0`、`result=null`。它只登记可由冻结清单证明的公开数据集名/revision/split、五题数量和 source manifest SHA；数据快照 SHA、run ID、Git SHA、模型、prompt/tool schema SHA、runtime digest、预算、scorer、gold 来源及费用均为 null。blocked reasons 不含原始数据、隐藏测试或 gold 内容。`manifest_sha256` 覆盖规范化 JSON。
+
+新增测试验证 manifest SHA、公开冻结清单来源绑定、所有 unknown 为 null、零模型/容器调用和无结果；改成 success 或填造分数不属于该 schema。测试命令：`python -m pytest tests/test_cp2_materialization.py -q`。这份 blocked 登记不代表 benchmark 已运行，也不替代真实 run manifest 或 runner。
+
+可复现实验前置条件：
+
+1. 用户明确授权使用原始公开数据；本机提供数据文件及来源 SHA，隐藏测试和 gold 保持独立，不复制到 Agent workspace。
+2. 恢复可审查的冻结/物化 runner 和依赖版本；五个 Docker image 已本地存在，并记录不可变 digest、base commit、可见测试与运行参数。
+3. 建立独立 scripted harness 与 real runner，在每次运行实际读取并记录 Git SHA、prompt/tool schema SHA、模型 ID、预算、runtime digest 和 scorer SHA；未知值写 null 并保持 blocked。
+4. 用户提供明确模型费用上限和运行授权；API key 只由用户本机配置，manifest 与日志都不得含密钥或账单正文。
+5. 冻结独立 gold 来源名称和 SHA，只记录来源元数据，不导出 gold 正文。
+
+在上述条件满足前，CP-2 继续 blocked；本机未读取账单、未下载数据/镜像、未运行 Docker 或调用模型。

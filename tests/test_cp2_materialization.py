@@ -1,3 +1,4 @@
+import hashlib
 import json
 from pathlib import Path
 
@@ -65,6 +66,52 @@ def test_real_public_five_sample_manifest_is_blocked_without_artifacts():
     assert result["blocked_count"] == 5
     assert result["downloads"] == result["model_calls"] == 0
     assert sum("local_image_cache:missing" in blocker for blocker in result["blockers"]) == 5
+
+
+def test_not_executed_run_manifest_is_hash_locked_and_cannot_claim_results():
+    root = Path(__file__).parents[1]
+    path = root / "evals/public_cases/cp2/not-executed-run-manifest.json"
+    run_manifest = json.loads(path.read_text(encoding="utf-8"))
+    payload = {key: value for key, value in run_manifest.items() if key != "manifest_sha256"}
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    source = json.loads(
+        (root / "evals/public_cases/cp2/five-sample-materialization.json").read_text(
+            encoding="utf-8"
+        )
+    )
+
+    assert hashlib.sha256(canonical.encode("utf-8")).hexdigest() == run_manifest["manifest_sha256"]
+    assert set(run_manifest) == {
+        "schema_version", "kind", "status", "execution_status", "evidence_kind",
+        "project", "git_sha", "run_id", "dataset", "model", "prompt_sha256",
+        "tool_schema_sha256", "runtime_digest", "budget", "scorer_sha256",
+        "gold_source", "cost_usd", "model_calls", "container_runs", "result",
+        "blocked_reasons", "manifest_sha256",
+    }
+    assert set(run_manifest["dataset"]) == {
+        "name", "revision", "split", "source_manifest_sha256", "sha256", "task_count"
+    }
+    assert set(run_manifest["budget"]) == {
+        "max_steps", "max_test_attempts", "max_tokens"
+    }
+    assert set(run_manifest["gold_source"]) == {"name", "sha256"}
+    assert run_manifest["status"] == "not_executed"
+    assert run_manifest["execution_status"] == "blocked"
+    assert run_manifest["model_calls"] == run_manifest["container_runs"] == 0
+    assert run_manifest["result"] is None
+    assert run_manifest["dataset"]["task_count"] == len(source["samples"]) == 5
+    assert run_manifest["dataset"]["source_manifest_sha256"] == source["source_manifest_sha256"]
+    assert run_manifest["dataset"]["sha256"] is None
+    assert run_manifest["run_id"] is None
+    assert run_manifest["model"] is None
+    assert run_manifest["prompt_sha256"] is None
+    assert run_manifest["tool_schema_sha256"] is None
+    assert run_manifest["runtime_digest"] is None
+    assert all(value is None for value in run_manifest["budget"].values())
+    assert run_manifest["scorer_sha256"] is None
+    assert run_manifest["gold_source"] == {"name": None, "sha256": None}
+    assert run_manifest["cost_usd"] is None
+    assert run_manifest["blocked_reasons"]
 
 
 def test_dataset_revision_and_observed_image_digest_must_match():
