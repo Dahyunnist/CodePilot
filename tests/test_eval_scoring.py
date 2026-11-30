@@ -1,4 +1,7 @@
+import pytest
+
 from evals.scoring import pair_mismatches, strict_model_pass, summarize
+from evals.manifest import build_run_manifest, validate_run_manifest
 
 
 def _complete_row(**updates):
@@ -44,6 +47,85 @@ def test_summary_keeps_oracle_mock_and_model_failures_separate():
     }
     assert report["scripted_oracle_count"] == 1
     assert report["mock_count"] == 1
+
+
+def test_refusal_and_incomplete_runs_are_failures_not_dropped_samples():
+    report = summarize(
+        [
+            _complete_row(status="needs_user_input", failure_type="clarification"),
+            _complete_row(status="needs_approval", failure_type="approval"),
+        ]
+    )
+
+    assert report["real_model_count"] == 2
+    assert report["real_model_strict_passes"] == 0
+    assert report["real_model_strict_rate"] == 0
+    assert report["real_model_failures"] == {"approval": 1, "clarification": 1}
+
+
+def test_summary_does_not_export_prompts_gold_or_private_fields():
+    report = summarize(
+        [
+            _complete_row(
+                prompt="PRIVATE_PROMPT_SENTINEL",
+                gold_patch="PRIVATE_GOLD_SENTINEL",
+                api_key="PRIVATE_KEY_SENTINEL",
+            )
+        ]
+    )
+
+    serialized = str(report)
+    assert "PRIVATE_PROMPT_SENTINEL" not in serialized
+    assert "PRIVATE_GOLD_SENTINEL" not in serialized
+    assert "PRIVATE_KEY_SENTINEL" not in serialized
+
+
+def test_run_manifest_is_hash_locked_and_contains_no_prompt_or_gold_payload():
+    manifest = build_run_manifest(
+        project="CodePilot",
+        git_sha="a" * 40,
+        dataset="public-fixture-v1",
+        dataset_sha256="b" * 64,
+        split="test",
+        model="deepseek-v4-flash",
+        prompt_sha256="c" * 64,
+        tool_schema_sha256="d" * 64,
+        runtime_digest="sha256:" + "e" * 64,
+        max_steps=8,
+        max_tokens=20_000,
+        scorer_sha256="f" * 64,
+        gold_source="isolated-test-oracle",
+        gold_sha256="1" * 64,
+        cost_usd=None,
+    )
+
+    assert validate_run_manifest(manifest)
+    assert manifest["cost_usd"] is None
+    assert manifest["gold_source"]["name"] == "isolated-test-oracle"
+    assert "prompt" not in manifest
+    assert "gold_patch" not in manifest
+    manifest["budget"]["max_steps"] = 9
+    assert not validate_run_manifest(manifest)
+
+
+def test_run_manifest_rejects_gold_source_aliasing_dataset():
+    with pytest.raises(ValueError, match="separately"):
+        build_run_manifest(
+            project="CodePilot",
+            git_sha="a" * 40,
+            dataset="public-fixture-v1",
+            dataset_sha256="b" * 64,
+            split="test",
+            model="mock-model",
+            prompt_sha256="c" * 64,
+            tool_schema_sha256="d" * 64,
+            runtime_digest="sha256:" + "e" * 64,
+            max_steps=8,
+            max_tokens=20_000,
+            scorer_sha256="f" * 64,
+            gold_source="public-fixture-v1",
+            gold_sha256="1" * 64,
+        )
 
 
 def test_pair_requires_same_frozen_task_runtime_model_and_source():

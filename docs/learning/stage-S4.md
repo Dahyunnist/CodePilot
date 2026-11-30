@@ -50,20 +50,20 @@ CP-2 既有 H2 strict **0/4**、H3 配对无效属于旧评测报告结论，不
 
 | 字段 | 候选证据 | 状态 |
 |---|---|---|
-| project / git SHA | 无每次运行 manifest | 缺失 |
-| dataset / dataset hash / split | 技能 smoke fixture 有 fixture SHA；无通用任务集/split 锁 | 部分 |
-| model | 配置在运行时读取；未写入审计 manifest | 缺失 |
-| prompt / tool schema | Trace 有字段脱敏；无 prompt/schema 版本哈希 | 缺失 |
-| runtime / budget | Trace 可记 Token 预留和运行模式；无完整环境与预算快照 | 部分 |
-| scorer | 新增 `evals/scoring.py`，但尚无 scorer SHA 注入 run record | 部分 |
-| gold 来源 | 不进入安全 Trace；无隔离评测 manifest 的 gold provenance 字段 | 缺失 |
-| cost | Trace 记录 Token 用量，不计算/锁定账单费用 | 缺失 |
+| project / git SHA | `evals/manifest.py` 强制记录项目短名和完整 commit SHA | 有最小合同；尚未接入 run CLI |
+| dataset / dataset hash / split | manifest 记录数据集名、SHA 和 split | 有最小合同；CP-2 原始来源仍缺 |
+| model | manifest 要求 model ID | 有最小合同；真实运行未写入 |
+| prompt / tool schema | 仅记录 SHA，不记录正文 | 有最小合同；尚无自动计算接线 |
+| runtime / budget | 要求 runtime digest、steps、tokens | 有最小合同；还需真实镜像 digest |
+| scorer | 要求 scorer SHA | 有最小合同；当前版本 SHA 尚未写入真实 run |
+| gold 来源 | 独立 `gold_source` 名称与 SHA；拒绝与 dataset 同名 | 有元数据隔离合同，不含 gold 正文 |
+| cost | `cost_usd` 可为 `null` 或非负值 | 有最小合同；不伪造账单费用 |
 
 Trace 字段/事件核验：
 
 - 每条 JSONL 事件由 `TraceLogger` 注入 UTC 时间、`run_id`、`trace_id`、`span_id`、`parent_span_id` 和 step；伪造字段不能覆盖运行身份。模型/工具/验证 span 有测试覆盖。
 - `timeout`、`budget_exceeded`、`unsafe_action_blocked`、`checkpoint_resume`、`approval_expired` 有实际发射路径。定向集成测试验证 timeout、budget、unsafe、resume 与审批生命周期。
-- `retry`、`cancel` 目前只在 `StandardTraceEvent` 中登记，搜索不到调用点。SDK `max_retries=0`，所以模型自动重试被禁用；Agent 没有取消 API，不能伪造事件。
+- `retry`、`cancel` 目前只在 `StandardTraceEvent` 中登记，搜索不到调用点。SDK `max_retries=0`，所以模型自动重试被禁用；Agent 没有取消 API。现有测试只验证事件名合同，不声称实际重试/取消已发生，也不伪造 JSONL 事件。
 - Trace/OTel 故意不记录 prompt、任务描述、工具参数、命令正文、补丁正文或 gold 内容。成本、数据集与 prompt/tool schema 的稳定版本哈希应由未来评测 manifest 保存，并继续排除秘密值和正文。
 
-未新增共享 manifest 框架：当前候选没有通用真实模型评测入口，先记录精确字段缺口，避免生成无法由实际 run 可靠填充的空壳记录。未调用模型。验证：`python -m pytest tests/test_tracing.py tests/test_run_graph.py -q`，**28 passed**。
+新增仅供评测的最小 manifest 构造/校验函数；不接入 CLI，因此不会生成虚假的历史 run 记录。测试覆盖拒答、审批等待、缺 hidden 证据、oracle/mock 隔离、报告不泄漏 prompt/gold/key、manifest 完整性与改写检测。`retry`/`cancel` 只测事件名/身份合同，实际运行路径仍明确未实现。未调用模型。验证：`python -m pytest tests/test_eval_scoring.py tests/test_tracing.py tests/test_run_graph.py tests/test_skill_ablation.py -q`，**36 passed**。
