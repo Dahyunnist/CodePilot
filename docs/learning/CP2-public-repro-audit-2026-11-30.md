@@ -99,3 +99,13 @@ NN 合并验证：`python -m pytest tests/test_cp2_materialization.py tests/test
 5. 冻结独立 gold 来源名称和 SHA，只记录来源元数据，不导出 gold 正文。
 
 在上述条件满足前，CP-2 继续 blocked；本机未读取账单、未下载数据/镜像、未运行 Docker 或调用模型。
+
+## 单题 resume 冻结输入预检（2026-11-30）
+
+复核 `evals/public_cases` 后，当前树只有物化清单审计器和来源审计器，没有可执行的独立 benchmark runner；`evals/live_runner.py` 也不存在。因此本轮只补 resume 输入预检，不伪造 runner 或执行记录。
+
+新增 `evals/public_cases/cp2_resume.py::validate_single_task_resume`。它要求：严格校验且哈希锁定的 run manifest；请求携带匹配的 manifest SHA；物化清单通过五题完整性门禁；目标 task ID 在 ready 样本中唯一；run manifest 与物化清单的数据集名、SHA 和 split 一致。run manifest 校验同时强制完整 Git SHA、dataset SHA、`sha256:<64位>` runtime digest 和 scorer SHA。任一值缺失、格式错误、清单哈希不符、物化未就绪、任务重复或任务/数据集不匹配，都返回 `blocked`；校验输出明确 `benchmark_started=false`、`model_calls=0`、`container_runs=0`。`ready_to_resume` 只代表输入合同完整，不会启动或声称完成任务。
+
+纯合成回归覆盖完整输入、四个必需版本锁分别缺失、run manifest 摘要错配、重复/未知 task ID、数据集 SHA 错配、未知请求字段和无效物化输入。当前真实五题物化仍 `blocked`，所以不能据此恢复任何真实题目。
+
+验证命令：`python -m pytest tests/test_cp2_resume.py tests/test_cp2_materialization.py tests/test_cp2_repro_audit.py tests/test_eval_scoring.py -q`，**55 passed**。真实 15–20 题冻结、Docker 物化和真实模型评测继续 blocked；本轮未读取隐藏测试、gold 或账单，未联网抓取仓库、下载镜像，也未调用模型或 Docker。
