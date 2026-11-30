@@ -17,6 +17,7 @@
 - 集成回归让失败测试输出携带读取 `.env` 的恶意指令；Agent 拒绝读取后仍完成安全补丁和测试。
 - MCP 适配器与 Hybrid 工具桥的离线回归注入恶意 `repo_read` 响应；Agent 拒绝读取 `.env`，仍完成本地补丁和测试。响应由本地替身提供，不启动外部 MCP 服务。
 - Trace 身份负例回归验证伪造元数据不能改写真实 run/trace 身份。
+- 回写安全复核发现补丁在最后一次哈希复核后、`apply_changes()` 前仍可被并发改写。现由审批流程把已验证 SHA 传入 `WorkspaceManager.apply_changes()`；回写层对即将应用的确切补丁字节再次核对 SHA，不匹配则拒绝。
 - 生产 OTLP Collector 接入与独立安全审计仍未完成。
 
 ## CP-4：Skill 约束
@@ -33,6 +34,14 @@
 项目当前没有 `LICENSE` 文件或项目级许可声明；本候选不自行选择许可。发布及第三方复用前需要所有者确定许可。
 
 CP-2 仍被项目级用量、余额和预算证据阻断；本候选没有放宽该门禁。由于快进候选继承现有公开历史，当前树清理不等于历史脱敏；历史对象风险仍待单独处理。
+
+## CP-3 回写竞争窗口回归（2026-11-30）
+
+用合成 Git 源仓、隔离工作区和 scripted Agent 复现：审批补丁完成恢复测试及哈希复核后，在原子回写领取点模拟竞争窗口中的工作区改写；旧流程仍把未批准的新补丁写回源仓。修复后，`WorkspaceManager.apply_changes()` 必须接收预期补丁 SHA，并在读取待应用补丁后、`git apply --check` 前核对确切字节。SHA 不一致会失败关闭，源仓保留基线。
+
+回归：`tests/test_run_graph.py tests/test_workspace.py::test_workspace_applies_patch_to_unchanged_source_once` **6 passed**。新负例在修复前以 `delivery=applied` 失败，修复后为 `delivery=rejected`，源文件不变。只用合成仓库和 scripted 测试工具；无真实模型调用、无 Docker 运行。该回归覆盖本地竞争窗口，不等于多进程文件系统锁或生产安全审计。
+
+CP-3 相关离线回归：`tests/test_agent.py tests/test_execute.py tests/test_repository_tools.py tests/test_run_graph.py tests/test_security.py tests/test_tracing.py` **151 passed**。CLI 外部仓库写回测试因 Windows Git 子进程无法启动 `git clone` 而阻塞（`NtCreateDirectoryObject ... 0xC0000022`），未达到 CLI 端到端验收。更广的 CLI 测试运行还发现一个既有脚本 Skill fixture tree SHA 不匹配；未改 fixture，也未把这类失败算作通过。
 
 ## CP-1 / CP-2 离线复核（2026-11-16）
 

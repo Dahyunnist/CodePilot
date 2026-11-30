@@ -442,7 +442,9 @@ def _build_graph(
             base_commit=state["base_commit"],
         )
         try:
-            changed = manager.apply_changes(workspace)
+            changed = manager.apply_changes(
+                workspace, expected_patch_sha256=current_hash
+            )
         except WorkspaceError as exc:
             result.status = "failed"
             result.failure_type = "policy"

@@ -1,3 +1,4 @@
+import hashlib
 import os
 import shutil
 import subprocess
@@ -222,8 +223,15 @@ def test_workspace_applies_patch_to_unchanged_source_once(tmp_path) -> None:
         ).stdout.strip(),
     )
     manager = WorkspaceManager(tmp_path / "workspaces")
+    patch = subprocess.run(
+        ["git", "diff", "--binary", "--no-ext-diff", workspace.base_commit, "--"],
+        cwd=workspace_path,
+        check=True,
+        capture_output=True,
+    ).stdout
+    patch_sha256 = hashlib.sha256(patch).hexdigest()
 
-    assert manager.apply_changes(workspace) is True
+    assert manager.apply_changes(workspace, expected_patch_sha256=patch_sha256) is True
     assert file.read_text(encoding="utf-8") == "value = 2\n"
     with pytest.raises(WorkspaceError, match="source repository changed"):
-        manager.apply_changes(workspace)
+        manager.apply_changes(workspace, expected_patch_sha256=patch_sha256)

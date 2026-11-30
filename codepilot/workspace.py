@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-import subprocess
+import hashlib
 import re
 import shutil
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -95,7 +96,9 @@ class WorkspaceManager:
                 shutil.rmtree(destination)
             raise
 
-    def apply_changes(self, workspace: Workspace) -> bool:
+    def apply_changes(
+        self, workspace: Workspace, *, expected_patch_sha256: str
+    ) -> bool:
         """Apply a successful workspace diff to its unchanged, clean source repo."""
         source = workspace.source.resolve(strict=True)
         if _git_output(source, ["rev-parse", "HEAD"]) != workspace.base_commit:
@@ -107,6 +110,8 @@ class WorkspaceManager:
             workspace.path,
             ["diff", "--binary", "--no-ext-diff", workspace.base_commit, "--"],
         )
+        if hashlib.sha256(patch).hexdigest() != expected_patch_sha256:
+            raise WorkspaceError("agent patch changed after approval or revalidation")
         if not patch:
             return False
 

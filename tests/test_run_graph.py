@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
@@ -11,7 +13,7 @@ from codepilot import run_graph
 from codepilot.cli import _print_pending_approval
 from codepilot.schemas import RunResult, Task, ToolCall, ToolResult
 from codepilot.tracing import TraceLogger
-from codepilot.workspace import Workspace
+from codepilot.workspace import Workspace, WorkspaceManager
 
 
 def test_writeback_claim_is_atomic_across_concurrent_approvals(tmp_path):
@@ -101,7 +103,7 @@ def test_expired_durable_approval_never_writes_back_and_keeps_trace_link(tmp_pat
             )
 
     class FakeWorkspaceManager:
-        def apply_changes(self, workspace):
+        def apply_changes(self, workspace, *, expected_patch_sha256):
             apply_calls.append(workspace)
             return True
 
@@ -199,8 +201,8 @@ def test_valid_approval_revalidates_then_applies_once(tmp_path, monkeypatch):
             )
 
     class FakeWorkspaceManager:
-        def apply_changes(self, workspace):
-            applied.append(workspace)
+        def apply_changes(self, workspace, *, expected_patch_sha256):
+            applied.append((workspace, expected_patch_sha256))
             return True
 
     def agent_factory(task, current_run_id, runtime):
@@ -253,6 +255,7 @@ def test_valid_approval_revalidates_then_applies_once(tmp_path, monkeypatch):
     assert len(applied) == 1
     approval_window = run_graph._load_approval_window(state_db, run_id)
     assert approval_window is not None
+    assert applied[0][1] == approval_window["patch_sha256"]
     assert not run_graph._claim_writeback(
         state_db, run_id, approval_window["patch_sha256"]
     )
@@ -270,3 +273,85 @@ def test_valid_approval_revalidates_then_applies_once(tmp_path, monkeypatch):
     else:
         raise AssertionError("completed writeback checkpoint accepted duplicate approval")
     assert len(applied) == 1
+
+
+def test_patch_changed_after_writeback_claim_is_rejected(tmp_path, monkeypatch):
+    run_id = "approval-patch-toctou"
+    state_db = tmp_path / "state.sqlite"
+    source = tmp_path / "source"
+    source.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=source, check=True)
+    subprocess.run(["git", "config", "user.email", "tests@example.invalid"], cwd=source, check=True)
+    subprocess.run(["git", "config", "user.name", "CodePilot Tests"], cwd=source, check=True)
+    source_file = source / "app.py"
+    source_file.write_text("value = 'base'\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=source, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "baseline"], cwd=source, check=True)
+    base_commit = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=source, check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+    workspace_path = tmp_path / "workspace"
+    shutil.copytree(source, workspace_path)
+    workspace_file = workspace_path / "app.py"
+    workspace_file.write_text("value = 'approved'\n", encoding="utf-8")
+    workspace = Workspace(source=source, path=workspace_path, base_commit=base_commit)
+    approved_patch = run_graph._git_patch(workspace_path, base_commit).decode("utf-8")
+
+    class SuccessfulAgent:
+        def run(self, task, *, progress_callback=None, resume_data=None):
+            return RunResult(
+                status="success",
+                run_id=run_id,
+                diff=approved_patch,
+                test_result=ToolResult(tool_name="run_tests", ok=True, exit_code=0),
+            )
+
+    def agent_factory(task, current_run_id, runtime):
+        return SuccessfulAgent()
+
+    monkeypatch.setattr(
+        run_graph.ToolRegistry,
+        "execute",
+        lambda self, call: ToolResult(tool_name="run_tests", ok=True, exit_code=0),
+    )
+    real_claim = run_graph._claim_writeback
+
+    def claim_then_change_patch(database, current_run_id, patch_sha256):
+        claimed = real_claim(database, current_run_id, patch_sha256)
+        workspace_file.write_text("value = 'unapproved'\n", encoding="utf-8")
+        return claimed
+
+    monkeypatch.setattr(run_graph, "_claim_writeback", claim_then_change_patch)
+    task = Task(
+        task_id=run_id,
+        repo_path=source,
+        instruction="Fix the value.",
+        test_command=["python", "-m", "pytest"],
+    )
+    manager = WorkspaceManager(tmp_path / "managed")
+    trace = TraceLogger(tmp_path / "trace.jsonl", run_id)
+    pending = run_graph.start_durable_run(
+        database=state_db,
+        manager=manager,
+        agent_factory=agent_factory,
+        task=task,
+        workspace=workspace,
+        run_id=run_id,
+        apply_to_repo=True,
+        runtime={"execution_mode": "host", "host_tests_approved": True},
+        tracer=trace,
+    )
+    assert "__interrupt__" in pending
+
+    completed = run_graph.resume_durable_run(
+        database=state_db,
+        manager=manager,
+        agent_factory=agent_factory,
+        run_id=run_id,
+        approved=True,
+        tracer=trace,
+    )
+
+    assert completed["delivery"] == "rejected"
+    assert source_file.read_text(encoding="utf-8") == "value = 'base'\n"
