@@ -105,4 +105,3 @@ def test_unexpected_payload_field_is_rejected_without_echoing_value():
     assert result["status"] == "blocked"
     assert "task[0]:fields_invalid" in result["blockers"]
     assert "PRIVATE_SENTINEL" not in json.dumps(result)
-
