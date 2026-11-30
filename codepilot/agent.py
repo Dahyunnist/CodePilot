@@ -149,6 +149,14 @@ class Agent:
         self._progress_started = started
         self._progress_elapsed_before_ms = elapsed_before_ms
         if resume_data and resume_data.get("done"):
+            if "agent_state" in resume_data:
+                completed_state = AgentState.model_validate(resume_data["agent_state"])
+                if completed_state.task.task_id != task.task_id:
+                    raise ValueError("持久化任务与恢复任务 ID 不匹配")
+                if completed_state.task != task:
+                    raise ValueError(
+                        "持久化任务配置与恢复任务不匹配；Skill、仓库、测试命令和预算必须保持一致"
+                    )
             return RunResult.model_validate(resume_data["result"])
         if resume_data and "agent_state" in resume_data:
             state = AgentState.model_validate(resume_data["agent_state"])

@@ -57,6 +57,14 @@ CP-3 相关离线回归：`tests/test_agent.py tests/test_execute.py tests/test_
 
 合成测试先以 `Failed: DID NOT RAISE ValueError` 复现；修复后确认变更 Skill 的恢复在模型请求和工具执行前被拒绝。NN 测试：`tests/test_skills.py tests/test_skill_ablation.py` **12 passed**；`tests/test_agent.py -k resume` **6 passed, 59 deselected**。不调用真实模型或 Docker。
 
+提交 `e1ac3b4b5d8793dae5d139ddb1de9714c1036116` 已快进推送到 `release/cp3-cp4-safe-20261116`；主线程以 `git ls-remote` 核验远端 SHA 一致，工作树干净。
+
+## CP-4 完成检查点配置校验（2026-11-30）
+
+发现完成状态的检查点会在任务配置核对前直接返回保存结果。同一 `task_id` 若更换需求，仍会拿到旧任务结果。现完成检查点也先校验持久化 `Task`；配置变更时拒绝恢复。新增合成回归验证需求变化在返回旧结果前失败关闭，未调用模型或工具。
+
+NN 定向验证：`tests/test_skills.py tests/test_agent.py -k "resume or completed_checkpoint"` **8 passed, 69 deselected**。默认 Anaconda Python 因缺少 `openai` 依赖收集失败；未调用模型或 Docker。
+
 ## CP-1 / CP-2 离线复核（2026-11-16）
 
 - CP-1 上下文预算：现有 `tests/test_agent.py` 覆盖仓库规模预算、上下文窗口、提示装载、观察截断、重复证据压缩、预算预留和预算停止；本轮在 `tests/test_repository_tools.py` 新增 AST 索引内容变更失效回归，确认同版本复用缓存、源码变化后 revision 与符号索引更新。

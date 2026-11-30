@@ -223,6 +223,30 @@ def test_resume_cannot_remove_skill_and_expand_tool_permissions(tmp_path):
     assert resumed_tools.executed == []
 
 
+def test_completed_checkpoint_rejects_changed_task_configuration(tmp_path):
+    (tmp_path / ".git").mkdir()
+    task = Task(
+        task_id="completed-skill-resume-policy",
+        repo_path=tmp_path,
+        instruction="核对 API 契约",
+        test_command=["python", "-m", "pytest"],
+        skill_id="api-contract-check",
+    )
+    checkpoint = {}
+    model = SkillModel()
+    model.replies = [
+        ModelReply(text="已完成。"),
+    ]
+    Agent(model, SkillTools()).run(task, progress_callback=checkpoint.update)
+    assert checkpoint["done"] is True
+
+    changed_task = task.model_copy(update={"instruction": "执行不同的维护任务"})
+    resumed_model = SkillModel()
+    with pytest.raises(ValueError, match="恢复任务不匹配"):
+        Agent(resumed_model, SkillTools()).run(changed_task, resume_data=checkpoint)
+    assert resumed_model.tools_by_request == []
+
+
 def test_skill_loader_rejects_boolean_schema_version(monkeypatch):
     from dataclasses import replace
     monkeypatch.setitem(
