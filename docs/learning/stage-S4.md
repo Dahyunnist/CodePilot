@@ -23,8 +23,8 @@ CP-2 既有 H2 strict **0/4**、H3 配对无效属于旧评测报告结论，不
 
 ## 共享 run manifest schema 审计（2026-11-30）
 
-- `evals/manifest.py` 提供单次运行 manifest 的构造/校验合同；它没有接入 CLI 或评测 runner，仓库中没有可核验的真实运行 manifest。合同测试中的 SHA、模型名和 gold 来源只是合成 fixture，不能当作冻结评测结果。
-- 合同字段逐项包括 project/git SHA、dataset SHA 与 split、model、prompt/tool-schema SHA、runtime digest、steps/token 预算、scorer SHA、独立 gold source 与 SHA、cost。cost 可为 `null`；其余字段对可验收运行必需。
+- `evals/manifest.py` 提供单次运行 manifest 的构造/校验合同；它没有接入 CLI 或评测 runner，仓库中没有可核验的真实运行 manifest。合同测试中的 SHA、模型名、run/trace ID 和 gold 来源只是合成 fixture，不能当作冻结评测结果。
+- 合同字段逐项包括 project、run/trace ID、git SHA、dataset SHA 与 split、model、prompt/tool-schema SHA、runtime digest、steps/token 预算、scorer SHA、独立 gold source 与 SHA、cost。cost 可为 `null`；可验收运行的其他必需值不接受 `null`。
 - 校验器原先会接受任意额外字段；只要调用者重算顶层 SHA，便可把 prompt、API key、hidden-test 清单或 gold patch 正文塞进 manifest。四个合成负例均先复现并失败；现对顶层及 dataset、budget、gold_source 子对象采用精确字段集合，未知字段均拒绝。
 - 成本允许 `null`；布尔、负数、NaN 和 Infinity 均拒绝。已知哈希、split、模型、运行时 digest、预算、scorer 和独立 gold 来源仍按合同校验；缺失不能由 fixture 推导的真实运行值不补造。
 - CP-2 物料清单仍为 `blocked`，数据集快照 SHA、镜像 digest、测试产物等值仍为 null；本轮未读取账单或私人数据，也未调用模型、Docker 或外部服务。
@@ -34,7 +34,7 @@ CP-2 既有 H2 strict **0/4**、H3 配对无效属于旧评测报告结论，不
 
 - 当前没有可接入 manifest writer 的独立 scripted runner。两条 CLI scripted 路径只存在于 `tests/test_cli_e2e.py::test_cli_scripted_skills_match_frozen_manifest_and_failure_paths`；脚本模型回复、CLI 调用和断言都写在 pytest 用例内。`evals/skills/cli-scripted-manifest.json` 冻结的是输入/工具/预算/预期轨迹，不记录逐次 run。
 - `evals/skills/ablation.py` 是确定性工具选择投影，不执行 Agent；它显式标记 `model_calls=0`。当前安全分支没有 `evals/live_runner.py`。CP-2 审计输出 `per_run_parameters=null`，且列明无完整历史运行 manifest。
-- `evals/manifest.py` 只是完成运行的严格 schema builder/validator；它没有 run ID、真实 runner 上下文或 blocked 状态接口。prompt/tool schema 和 scorer 哈希可在未来 runner 调用点计算；host runtime digest、真实模型身份/成本等不能从测试契约推断。当前 builder 对未知的必需运行值也不接受 null，因此无法如实产出一份完整但 blocked 的逐次 manifest。
+- `evals/manifest.py` 是完成运行的严格 schema builder/validator；当前要求 run ID 和 trace ID，并以顶层 manifest SHA 锁定它们与运行参数，但尚无真实 runner 上下文或 blocked 状态接口。prompt/tool schema 和 scorer 哈希可在未来 runner 调用点计算；host runtime digest、真实模型身份/成本等不能从测试契约推断。未知必需值保持在 CP-2 blocked 记录中为 null，不传入完成运行 builder。
 - 结论：本轮不接线、不把 fixture SHA 当 runtime/model/gold SHA，也不生成虚假的逐次 run。待单独抽取 `evals` 下可运行的 scripted harness：运行结束后从实际配置计算可得哈希，未知字段写 null 并标记 blocked；再把相同 manifest hook 接入 real runner，并为两者共用严格字段校验和敏感字段负例。
 - 后续复核确认哈希差异来自 Windows `core.autocrlf=true`：工作树把 Git 中的 LF 内容转成 CRLF。原哈希函数直接散列工作树字节，因而同一冻结 fixture 在不同平台得出不同 SHA。独立从基线提交 `87cb1aa` 的 Git blob 计算规范哈希：parse-config 为 `58ae6316390ea72a1cf9666bb754f2f5944f5846da1f922aa1b4197dbf458437`，API fixture 为 `bc0b1a260d79311a2575c5296aecf4ec151d9d7c4af7adcabf14c6cc554a776f`。
 - `fixture_tree_sha256` 现先将 CRLF 规范成 LF，再散列文件；清单中的 parse-config SHA 已更新为 Git blob 哈希，并重算顶层 `manifest_sha256`。新增回归验证 LF 与 CRLF 工作树得到相同树 SHA。fixture 任务内容未改，也未改用其他任务。
@@ -72,6 +72,7 @@ CP-2 既有 H2 strict **0/4**、H3 配对无效属于旧评测报告结论，不
 | 字段 | 候选证据 | 状态 |
 |---|---|---|
 | project / git SHA | `evals/manifest.py` 强制记录项目短名和完整 commit SHA | 有最小合同；尚未接入 run CLI |
+| run / trace ID | manifest 要求安全字符集内的两个 ID；TraceLogger JSONL/OTel 使用相同字段 | 合同字段可关联；无真实运行记录，synthetic 回归已核对关联 |
 | dataset / dataset hash / split | manifest 记录数据集名、SHA 和 split | 有最小合同；CP-2 原始来源仍缺 |
 | model | manifest 要求 model ID | 有最小合同；真实运行未写入 |
 | prompt / tool schema | 仅记录 SHA，不记录正文 | 有最小合同；尚无自动计算接线 |
@@ -88,6 +89,13 @@ Trace 字段/事件核验：
 - `Agent(max_model_retries=0)` 默认不重试；显式设置 1–2 次时，仅重试标记为瞬时错误的 `ModelClientError`（408/409/429/5xx/连接超时）。每次重试实际写 `retry` JSONL 事件。SDK 内置重试仍为 0；硬 Token 预算存在时，为失败请求按输入上界加输出上限扣除预留，预留不足则不重试。
 - 测试使用脚本模型和假 SDK：验证取消事件/阻断、默认禁止重试、显式瞬时错误重试、429/503 可重试及 422 不可重试。没有真实模型请求。重试没有 CLI 开关，需由调用方显式配置 `Agent`；run manifest 目前也未接入 CLI 自动生成。
 - Trace/OTel 故意不记录 prompt、任务描述、工具参数、命令正文、补丁正文或 gold 内容。成本、数据集与 prompt/tool schema 的稳定版本哈希应由未来评测 manifest 保存，并继续排除秘密值和正文。
+
+## Shared manifest 与 Trace 身份兼容复核（2026-11-30）
+
+- CP 安全总结确认每条 Trace 事件注入 `run_id` 和 `trace_id`；原 shared manifest schema 未携带两者，无法从单次运行 manifest 直接定位对应 Trace。当前候选树不含原升级方案文件，故本项对照使用本文件上节的 §8.1 字段表及 CP 安全总结，不声称复核了不可见的原文。
+- `evals/manifest.py` 现把 `run_id`、`trace_id` 纳入精确字段集合与顶层 SHA；两者必须是 1–128 位安全标识。缺失、`null` 或不合法值即使重算顶层 SHA 仍拒绝。完整运行 schema 的其他 §8.1 必填项继续严格校验；`cost_usd=null` 仍合法。
+- 合成兼容测试将 manifest 的两个 ID 传给 `TraceLogger`，核对 JSONL 事件 ID 完全相同；负例对缺失 ID 重算有效 manifest SHA 后仍验证失败。合成 ID 只证明合同行为，不代表真实执行。CP-2 `not-executed` 文件将 `trace_id` 与 `run_id` 一样保留为 null，状态仍为 blocked；该 blocked schema 不通过完整运行 manifest validator。
+- 相关验证：`python -m pytest tests/test_eval_scoring.py tests/test_cp2_materialization.py tests/test_cp2_resume.py tests/test_cp2_repro_audit.py -q`，**61 passed**；Trace 回归 `python -m pytest tests/test_tracing.py -q` 为 **26 passed**。完整 CP-2 与真实 runner/model 结果仍未验收；本轮未读取 gold、隐藏测试或账单，也未调用模型或 Docker。
 
 新增仅供评测的最小 manifest 构造/校验函数；不接入 CLI，因此不会生成虚假的历史 run 记录。测试覆盖拒答、审批等待、缺 hidden 证据、oracle/mock 隔离、报告不泄漏 prompt/gold/key、manifest 完整性与改写检测。相关套件：`python -m pytest tests/test_agent.py tests/test_model.py tests/test_eval_scoring.py tests/test_tracing.py tests/test_run_graph.py tests/test_skill_ablation.py -q`，**116 passed**。覆盖预先取消、模型返回时取消、已返回工具调用不执行、默认关闭重试、显式瞬时重试及非瞬时错误不重试。未调用模型或 Docker。
 

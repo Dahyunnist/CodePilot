@@ -11,6 +11,8 @@ from evals.public_cases.cp2_resume import validate_single_task_resume
 def _run_manifest():
     return build_run_manifest(
         project="CodePilot",
+        run_id="synthetic-run",
+        trace_id="synthetic-trace",
         git_sha="1" * 40,
         dataset="SWE-bench/SWE-bench_Lite",
         dataset_sha256="2" * 64,

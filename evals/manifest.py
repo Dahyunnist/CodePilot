@@ -10,8 +10,9 @@ from typing import Any
 
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
+_RUN_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 _MANIFEST_FIELDS = frozenset({
-    "schema_version", "project", "git_sha", "dataset", "model",
+    "schema_version", "project", "run_id", "trace_id", "git_sha", "dataset", "model",
     "prompt_sha256", "tool_schema_sha256", "runtime_digest", "budget",
     "scorer_sha256", "gold_source", "cost_usd", "manifest_sha256",
 })
@@ -20,6 +21,8 @@ _MANIFEST_FIELDS = frozenset({
 def build_run_manifest(
     *,
     project: str,
+    run_id: str,
+    trace_id: str,
     git_sha: str,
     dataset: str,
     dataset_sha256: str,
@@ -38,6 +41,10 @@ def build_run_manifest(
     """Build a content-free manifest; gold provenance stays separate from inputs."""
     if not project or "/" in project or "\\" in project:
         raise ValueError("project must be a short name, not a path")
+    if not isinstance(run_id, str) or not _RUN_ID.fullmatch(run_id):
+        raise ValueError("run_id must be a safe non-empty identifier")
+    if not isinstance(trace_id, str) or not _RUN_ID.fullmatch(trace_id):
+        raise ValueError("trace_id must be a safe non-empty identifier")
     if not re.fullmatch(r"[0-9a-f]{40}", git_sha):
         raise ValueError("git_sha must be a full lowercase Git SHA")
     if not dataset or not split or not model or not gold_source:
@@ -68,6 +75,8 @@ def build_run_manifest(
     manifest = {
         "schema_version": 1,
         "project": project,
+        "run_id": run_id,
+        "trace_id": trace_id,
         "git_sha": git_sha,
         "dataset": {"name": dataset, "sha256": dataset_sha256, "split": split},
         "model": model,
@@ -139,7 +148,9 @@ def validate_run_manifest(manifest: dict[str, Any]) -> bool:
         ):
             return False
         return bool(
-            re.fullmatch(r"[0-9a-f]{40}", payload["git_sha"])
+            _RUN_ID.fullmatch(payload["run_id"])
+            and _RUN_ID.fullmatch(payload["trace_id"])
+            and re.fullmatch(r"[0-9a-f]{40}", payload["git_sha"])
             and _SHA256.fullmatch(dataset["sha256"])
             and _SHA256.fullmatch(payload["prompt_sha256"])
             and _SHA256.fullmatch(payload["tool_schema_sha256"])

@@ -7,6 +7,7 @@
   "project": "CodePilot",
   "git_sha": null,
   "run_id": null,
+  "trace_id": null,
   "dataset": {
     "name": "SWE-bench/SWE-bench_Lite",
     "revision": "SWE-bench/SWE-bench_Lite:test",
@@ -40,5 +41,5 @@
     "per_run_model_budget_and_runtime_digest_unknown",
     "no_independent_gold_provenance_for_a_run"
   ],
-  "manifest_sha256": "727a7a09b04ecee6737574538a454fc9cd8f9c9feead9fb2edfa9c6f46f581dd"
+  "manifest_sha256": "ff3619f078769f36f02e43de3b8ea7ce90e67fc3d4d5409086a3eb204554aa9d"
 }

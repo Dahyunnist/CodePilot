@@ -86,7 +86,7 @@ NN 合并验证：`python -m pytest tests/test_cp2_materialization.py tests/test
 
 ## 未执行 run manifest 与实验前置条件（2026-11-30）
 
-新增 `evals/public_cases/cp2/not-executed-run-manifest.json`，明确 `status=not_executed`、`execution_status=blocked`、`model_calls=0`、`container_runs=0`、`result=null`。它只登记可由冻结清单证明的公开数据集名/revision/split、五题数量和 source manifest SHA；数据快照 SHA、run ID、Git SHA、模型、prompt/tool schema SHA、runtime digest、预算、scorer、gold 来源及费用均为 null。blocked reasons 不含原始数据、隐藏测试或 gold 内容。`manifest_sha256` 覆盖规范化 JSON。
+新增 `evals/public_cases/cp2/not-executed-run-manifest.json`，明确 `status=not_executed`、`execution_status=blocked`、`model_calls=0`、`container_runs=0`、`result=null`。它只登记可由冻结清单证明的公开数据集名/revision/split、五题数量和 source manifest SHA；数据快照 SHA、run ID、trace ID、Git SHA、模型、prompt/tool schema SHA、runtime digest、预算、scorer、gold 来源及费用均为 null。blocked reasons 不含原始数据、隐藏测试或 gold 内容。`manifest_sha256` 覆盖规范化 JSON。
 
 新增测试验证 manifest SHA、公开冻结清单来源绑定、所有 unknown 为 null、零模型/容器调用和无结果；改成 success 或填造分数不属于该 schema。测试命令：`python -m pytest tests/test_cp2_materialization.py -q`。这份 blocked 登记不代表 benchmark 已运行，也不替代真实 run manifest 或 runner。
 

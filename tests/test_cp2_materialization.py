@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from evals.public_cases.cp2_materialization import validate_materialization
+from evals.manifest import validate_run_manifest
 
 
 def _manifest():
@@ -88,7 +89,7 @@ def test_not_executed_run_manifest_is_hash_locked_and_cannot_claim_results():
     assert hashlib.sha256(canonical.encode("utf-8")).hexdigest() == run_manifest["manifest_sha256"]
     assert set(run_manifest) == {
         "schema_version", "kind", "status", "execution_status", "evidence_kind",
-        "project", "git_sha", "run_id", "dataset", "model", "prompt_sha256",
+        "project", "git_sha", "run_id", "trace_id", "dataset", "model", "prompt_sha256",
         "tool_schema_sha256", "runtime_digest", "budget", "scorer_sha256",
         "gold_source", "cost_usd", "model_calls", "container_runs", "result",
         "blocked_reasons", "manifest_sha256",
@@ -108,6 +109,8 @@ def test_not_executed_run_manifest_is_hash_locked_and_cannot_claim_results():
     assert run_manifest["dataset"]["source_manifest_sha256"] == source["source_manifest_sha256"]
     assert run_manifest["dataset"]["sha256"] is None
     assert run_manifest["run_id"] is None
+    assert run_manifest["trace_id"] is None
+    assert not validate_run_manifest(run_manifest)
     assert run_manifest["model"] is None
     assert run_manifest["prompt_sha256"] is None
     assert run_manifest["tool_schema_sha256"] is None

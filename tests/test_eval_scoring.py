@@ -5,6 +5,7 @@ import pytest
 
 from evals.scoring import pair_mismatches, strict_model_pass, summarize
 from evals.manifest import build_run_manifest, validate_run_manifest
+from codepilot.tracing import TraceLogger
 
 
 def _complete_row(**updates):
@@ -83,14 +84,16 @@ def test_summary_does_not_export_prompts_gold_or_private_fields():
     assert "PRIVATE_KEY_SENTINEL" not in serialized
 
 
-def test_run_manifest_is_hash_locked_and_contains_no_prompt_or_gold_payload():
+def test_run_manifest_is_hash_locked_and_contains_no_prompt_or_gold_payload(tmp_path):
     manifest = build_run_manifest(
         project="CodePilot",
+        run_id="synthetic-run",
+        trace_id="synthetic-trace",
         git_sha="a" * 40,
         dataset="public-fixture-v1",
         dataset_sha256="b" * 64,
         split="test",
-        model="deepseek-v4-flash",
+        model="synthetic-model",
         prompt_sha256="c" * 64,
         tool_schema_sha256="d" * 64,
         runtime_digest="sha256:" + "e" * 64,
@@ -104,10 +107,85 @@ def test_run_manifest_is_hash_locked_and_contains_no_prompt_or_gold_payload():
 
     assert validate_run_manifest(manifest)
     assert manifest["cost_usd"] is None
+    assert manifest["run_id"] == "synthetic-run"
+    assert manifest["trace_id"] == "synthetic-trace"
     assert manifest["gold_source"]["name"] == "isolated-test-oracle"
     assert "prompt" not in manifest
     assert "gold_patch" not in manifest
+    trace_path = tmp_path / "trace.jsonl"
+    TraceLogger(trace_path, manifest["run_id"], manifest["trace_id"]).event(
+        "run_started", 0
+    )
+    trace_event = json.loads(trace_path.read_text(encoding="utf-8").splitlines()[0])
+    assert trace_event["run_id"] == manifest["run_id"]
+    assert trace_event["trace_id"] == manifest["trace_id"]
     manifest["budget"]["max_steps"] = 9
+    assert not validate_run_manifest(manifest)
+
+
+@pytest.mark.parametrize(
+    ("field", "invalid_value"),
+    [
+        ("run_id", None),
+        ("trace_id", None),
+        ("run_id", "unsafe/id"),
+        ("trace_id", ""),
+    ],
+)
+def test_run_manifest_rejects_invalid_trace_identity_even_with_valid_digest(
+    field, invalid_value
+):
+    manifest = build_run_manifest(
+        project="CodePilot",
+        run_id="synthetic-run",
+        trace_id="synthetic-trace",
+        git_sha="a" * 40,
+        dataset="public-fixture-v1",
+        dataset_sha256="b" * 64,
+        split="test",
+        model="scripted-fixture",
+        prompt_sha256="c" * 64,
+        tool_schema_sha256="d" * 64,
+        runtime_digest="sha256:" + "e" * 64,
+        max_steps=8,
+        max_tokens=20_000,
+        scorer_sha256="f" * 64,
+        gold_source="isolated-test-oracle",
+        gold_sha256="1" * 64,
+        cost_usd=None,
+    )
+    manifest[field] = invalid_value
+    payload = {key: value for key, value in manifest.items() if key != "manifest_sha256"}
+    manifest["manifest_sha256"] = hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+
+    assert not validate_run_manifest(manifest)
+
+
+@pytest.mark.parametrize("field", ["run_id", "trace_id"])
+def test_run_manifest_rejects_missing_trace_identity_field(field):
+    manifest = build_run_manifest(
+        project="CodePilot",
+        run_id="synthetic-run",
+        trace_id="synthetic-trace",
+        git_sha="a" * 40,
+        dataset="public-fixture-v1",
+        dataset_sha256="b" * 64,
+        split="test",
+        model="scripted-fixture",
+        prompt_sha256="c" * 64,
+        tool_schema_sha256="d" * 64,
+        runtime_digest="sha256:" + "e" * 64,
+        max_steps=8,
+        max_tokens=20_000,
+        scorer_sha256="f" * 64,
+        gold_source="isolated-test-oracle",
+        gold_sha256="1" * 64,
+        cost_usd=None,
+    )
+    del manifest[field]
+
     assert not validate_run_manifest(manifest)
 
 
@@ -125,6 +203,8 @@ def test_run_manifest_rejects_sensitive_or_unknown_fields_even_with_valid_digest
 ):
     manifest = build_run_manifest(
         project="CodePilot",
+        run_id="synthetic-run",
+        trace_id="synthetic-trace",
         git_sha="a" * 40,
         dataset="public-fixture-v1",
         dataset_sha256="b" * 64,
@@ -155,6 +235,8 @@ def test_run_manifest_rejects_invalid_cost_values(cost):
     with pytest.raises(ValueError, match="cost_usd"):
         build_run_manifest(
             project="CodePilot",
+            run_id="synthetic-run",
+            trace_id="synthetic-trace",
             git_sha="a" * 40,
             dataset="public-fixture-v1",
             dataset_sha256="b" * 64,
@@ -176,6 +258,8 @@ def test_run_manifest_rejects_gold_source_aliasing_dataset():
     with pytest.raises(ValueError, match="separately"):
         build_run_manifest(
             project="CodePilot",
+            run_id="synthetic-run",
+            trace_id="synthetic-trace",
             git_sha="a" * 40,
             dataset="public-fixture-v1",
             dataset_sha256="b" * 64,
