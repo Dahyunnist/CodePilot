@@ -78,6 +78,12 @@ python -m evals.public_cases.prepare_swebench_lite --dataset <本地原始数据
 
 NN 验证：`python -m pytest tests/test_cp2_materialization.py tests/test_cp2_repro_audit.py -q`，**25 passed**。真实五题清单仍为 blocked；未读取 gold/隐藏测试内容，未调用模型或 Docker。
 
+### 冻结来源摘要与上游 revision 校验（2026-11-30）
+
+继续核对发现，门禁检查 dataset 文件 SHA，却没有校验 `dataset_source_sha256`、`source_manifest_sha256` 或 `swebench_code_revision`。六个合成负例先确认这些字段缺失或格式错误时仍会错误返回 `ready`。现逐项要求有效 64 位 SHA-256 和 40 位 Git SHA；真实五题清单已有的公开摘要仍照常通过格式检查，缺失物料仍保持 blocked。
+
+NN 合并验证：`python -m pytest tests/test_cp2_materialization.py tests/test_cp2_repro_audit.py -q`，**31 passed**。未调用模型或 Docker；CP-2 数据授权、原始文件、immutable 镜像和运行参数阻塞不变。
+
 ## 未执行 run manifest 与实验前置条件（2026-11-30）
 
 新增 `evals/public_cases/cp2/not-executed-run-manifest.json`，明确 `status=not_executed`、`execution_status=blocked`、`model_calls=0`、`container_runs=0`、`result=null`。它只登记可由冻结清单证明的公开数据集名/revision/split、五题数量和 source manifest SHA；数据快照 SHA、run ID、Git SHA、模型、prompt/tool schema SHA、runtime digest、预算、scorer、gold 来源及费用均为 null。blocked reasons 不含原始数据、隐藏测试或 gold 内容。`manifest_sha256` 覆盖规范化 JSON。

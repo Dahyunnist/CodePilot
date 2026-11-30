@@ -97,6 +97,12 @@ def validate_materialization(manifest: dict[str, Any]) -> dict[str, Any]:
         add_manifest_reason("dataset_split", "missing_or_unexpected")
     if not _SHA256.fullmatch(str(manifest.get("dataset_sha256", ""))):
         add_manifest_reason("dataset_sha256", "missing_or_invalid")
+    for digest_field in ("dataset_source_sha256", "source_manifest_sha256"):
+        digest = manifest.get(digest_field)
+        if not isinstance(digest, str) or not _SHA256.fullmatch(digest):
+            add_manifest_reason(digest_field, "missing_or_invalid")
+    if not _GIT_SHA.fullmatch(str(manifest.get("swebench_code_revision", ""))):
+        add_manifest_reason("swebench_code_revision", "missing_or_invalid")
 
     rows: list[dict[str, Any]] = []
     seen: set[str] = set()

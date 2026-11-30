@@ -29,6 +29,9 @@ def _manifest():
         "dataset": "SWE-bench/SWE-bench_Lite",
         "dataset_revision": "SWE-bench/SWE-bench_Lite:test",
         "dataset_sha256": "f" * 64,
+        "dataset_source_sha256": "e" * 64,
+        "source_manifest_sha256": "d" * 64,
+        "swebench_code_revision": "a" * 40,
         "split": "test",
         "samples": samples,
     }
@@ -189,6 +192,30 @@ def test_nonzero_execution_counters_block_materialization(field):
 
     assert result["status"] == "blocked"
     assert ("manifest", None, field, "must_be_zero") in {
+        (reason["scope"], reason.get("sample_index"), reason["field"], reason["reason"])
+        for reason in result["blocked_reasons"]
+    }
+
+
+@pytest.mark.parametrize(
+    ("field", "invalid_value"),
+    [
+        ("dataset_source_sha256", None),
+        ("dataset_source_sha256", "short"),
+        ("source_manifest_sha256", None),
+        ("source_manifest_sha256", "short"),
+        ("swebench_code_revision", None),
+        ("swebench_code_revision", "short"),
+    ],
+)
+def test_source_and_upstream_revision_digests_are_required(field, invalid_value):
+    manifest = _manifest()
+    manifest[field] = invalid_value
+
+    result = validate_materialization(manifest)
+
+    assert result["status"] == "blocked"
+    assert ("manifest", None, field, "missing_or_invalid") in {
         (reason["scope"], reason.get("sample_index"), reason["field"], reason["reason"])
         for reason in result["blocked_reasons"]
     }
