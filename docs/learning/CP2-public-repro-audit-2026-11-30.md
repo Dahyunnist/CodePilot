@@ -32,6 +32,22 @@ NN Conda 环境运行 `python -m pytest tests/test_cp2_repro_audit.py -q`：**6 
 
 完整 CP-2 重现仍 blocked：缺 5 个镜像；原始 SWE-bench 数据与完整可见测试节点来源未进入安全分支；历史运行参数及完整 manifest 未核验。不得把源码归档探测等同于 benchmark baseline 或真实修复成功率。
 
+## 15–20 题冻结集预检（2026-11-30）
+
+本轮只读 `five-sample-materialization.json` 的公开身份字段，未读取 hidden patch、gold、题面正文、账单或密钥；未联网、未下载数据/镜像、未运行 Docker 或模型。现有该文件仅含 5 个任务身份，不能据此形成 15–20 题集合，也不能称为 holdout。
+
+新增 `evals/public_cases/cp2_task_freeze.py` 和 `15-20-task-freeze-candidate.json`。候选只含来源文件已有的 5 行，不复制、补造或重复样本。规范化 JSON 哈希锁定候选 manifest、来源公开字段投影和逐题来源记录；字段白名单拒绝夹带额外 payload。预检检查 15–20 题范围、task ID/题面摘要/PR/记录哈希去重、dataset/source SHA、上游代码 revision、许可来源、base commit 实证、题面来源与物化状态、可见测试 SHA 和镜像 tag。结果不回显未知输入值。
+
+本机命令：
+
+```powershell
+python -m evals.public_cases.cp2_task_freeze --candidate evals/public_cases/cp2/15-20-task-freeze-candidate.json --source-manifest evals/public_cases/cp2/five-sample-materialization.json
+```
+
+本轮实测结果为 `blocked`、5 题、0 模型调用、0 下载。阻塞包括少于最低 15 题、dataset 文件 SHA 缺失，以及每题缺许可权威来源、未核验 base commit、未物化题面来源和可见测试 SHA。现有许可标签、base commit 字符串和题面摘要哈希只作为来源元数据，未被提升为独立核验证据。真实任务冻结、许可证审计和 holdout 声明仍未完成。
+
+合成回归：`python -m pytest tests/test_cp2_task_freeze.py -q -p no:cacheprovider`，**5 passed**。覆盖合成 15 题通过、当前五题 fail-closed、task ID/题面摘要/PR 重复、来源或 manifest 篡改、未知 payload 拒绝及错误结果不回显 payload。合成通过只验证门禁逻辑，不代表公开题集已经齐备或真实评测通过。
+
 ## 五样本物料化门禁
 
 新增 `evals/public_cases/cp2_materialization.py`：要求恰好 5 个样本，并逐样本验证 dataset 来源/SHA/split、base commit、snapshot SHA、可见测试 SHA、hidden-test patch SHA、immutable Docker image digest、Python/timeout runtime 参数，以及 hidden-test 与 Agent workspace 隔离。任何一项缺失、重复任务或 raw patch 正文都会返回 `blocked`，不跳过样本。
