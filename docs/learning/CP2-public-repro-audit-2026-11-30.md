@@ -57,3 +57,9 @@ python -m evals.public_cases.prepare_swebench_lite --dataset <本地原始数据
 ### 门禁缺陷修复（2026-11-30）
 
 复核发现：物化样本缺 `task_id` 或只含空白时，旧代码会生成 `sample[index]` 占位名；五题其他字段齐全时，清单可能错误变成 `ready`。新增合成回归先复现该误接受，再改为缺失/空白 ID 必须 `blocked`。另测 ID 去除首尾空白后仍重复也必须阻塞。NN 定向验证：`tests/test_cp2_materialization.py tests/test_cp2_repro_audit.py` **15 passed**。实际五题清单仍因五个镜像缺失而 blocked；未拉镜像、未调用模型。CP-2 真实验收状态不变。
+
+### 结构化阻塞原因
+
+校验器现输出 `blocked_reasons` 对象数组；每项含 `scope`、`field`、`reason`、`code`，样本原因另含 `sample_index` 和真实 `task_id`（若存在）。原 `blockers` 字符串列表保留兼容。缺少 dataset revision、可见测试清单摘要、hidden-test patch SHA、固定镜像 digest、Python/timeout 参数时，各字段分别产生原因。无效样本行保留在 `samples` 中，`task_id` 为 `null`；不造占位 ID，也不跳过行。合成回归检查五行完整性与各类缺项同时报告。
+
+复测：`tests/test_cp2_materialization.py tests/test_cp2_repro_audit.py` **17 passed**。本机五题清单仍为 5/5 blocked；`model_calls=0`、`downloads=0`。缺失数据和镜像仍阻断真实复现。

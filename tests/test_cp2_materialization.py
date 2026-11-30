@@ -127,6 +127,8 @@ def test_missing_or_blank_task_ids_block_materialization():
     assert result["status"] == "blocked"
     assert "sample[0]:task_id:missing_or_invalid" in result["blockers"]
     assert "sample[1]:task_id:missing_or_invalid" in result["blockers"]
+    assert result["samples"][0]["task_id"] is None
+    assert result["samples"][1]["task_id"] is None
 
 
 def test_duplicate_task_ids_block_materialization_after_whitespace_normalization():
@@ -137,3 +139,45 @@ def test_duplicate_task_ids_block_materialization_after_whitespace_normalization
 
     assert result["status"] == "blocked"
     assert "synthetic-0:duplicate_task_id" in result["blockers"]
+
+
+def test_structured_blocked_reasons_name_each_missing_reproduction_artifact():
+    manifest = _manifest()
+    del manifest["dataset_revision"]
+    sample = manifest["samples"][2]
+    del sample["visible_tests_sha256"]
+    del sample["hidden_test_patch_sha256"]
+    del sample["docker_image_digest"]
+    sample["runtime"] = {}
+
+    result = validate_materialization(manifest)
+
+    assert result["status"] == "blocked"
+    assert result["sample_count"] == len(result["samples"]) == 5
+    assert result["ready_count"] == 4
+    assert result["blocked_count"] == 1
+    reasons = {
+        (reason["scope"], reason.get("sample_index"), reason["field"], reason["reason"])
+        for reason in result["blocked_reasons"]
+    }
+    assert ("manifest", None, "dataset_revision", "missing_or_unexpected") in reasons
+    assert ("sample", 2, "visible_tests_sha256", "missing_or_invalid") in reasons
+    assert ("sample", 2, "hidden_test_patch_sha256", "missing_or_invalid") in reasons
+    assert ("sample", 2, "docker_image_digest", "missing_or_unpinned") in reasons
+    assert ("sample", 2, "runtime.python", "missing") in reasons
+    assert ("sample", 2, "runtime.timeout_seconds", "missing_or_invalid") in reasons
+    assert result["samples"][2]["task_id"] == "synthetic-2"
+    assert len(result["samples"][2]["blocked_reasons"]) == 5
+
+
+def test_invalid_sample_row_is_preserved_without_placeholder_task_id():
+    manifest = _manifest()
+    manifest["samples"][1] = None
+
+    result = validate_materialization(manifest)
+
+    assert result["sample_count"] == len(result["samples"]) == 5
+    assert result["blocked_count"] == 1
+    assert result["samples"][1]["sample_index"] == 1
+    assert result["samples"][1]["task_id"] is None
+    assert result["samples"][1]["blocked_reasons"][0]["code"] == "sample:not_an_object"

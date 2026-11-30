@@ -40,75 +40,151 @@ def _contains_forbidden_content(value: Any) -> bool:
 def validate_materialization(manifest: dict[str, Any]) -> dict[str, Any]:
     """Return blocked until exactly five rows carry every reproducibility proof."""
     blockers: list[str] = []
+    blocked_reasons: list[dict[str, Any]] = []
+
+    def add_manifest_reason(
+        field: str, reason: str, *, legacy_code: str | None = None
+    ) -> None:
+        code = f"{field}:{reason}"
+        blockers.append(legacy_code or code)
+        blocked_reasons.append(
+            {"scope": "manifest", "field": field, "reason": reason, "code": code}
+        )
+
     if _contains_forbidden_content(manifest):
-        blockers.append("payload_fields_forbidden")
+        add_manifest_reason("payload", "fields_forbidden", legacy_code="payload_fields_forbidden")
     samples = manifest.get("samples")
     if not isinstance(samples, list) or len(samples) != EXPECTED_SAMPLE_COUNT:
         actual = len(samples) if isinstance(samples, list) else 0
-        blockers.append(
-            f"sample_count:{actual}; expected:{EXPECTED_SAMPLE_COUNT}"
+        code = f"sample_count:{actual}; expected:{EXPECTED_SAMPLE_COUNT}"
+        blockers.append(code)
+        blocked_reasons.append(
+            {
+                "scope": "manifest",
+                "field": "samples",
+                "reason": "count_mismatch",
+                "code": code,
+                "actual": actual,
+                "expected": EXPECTED_SAMPLE_COUNT,
+            }
         )
         samples = samples if isinstance(samples, list) else []
 
     if manifest.get("dataset") != EXPECTED_DATASET:
-        blockers.append("dataset_source:missing_or_unexpected")
+        add_manifest_reason("dataset_source", "missing_or_unexpected")
     if manifest.get("dataset_revision") != EXPECTED_DATASET_REVISION:
-        blockers.append("dataset_revision:missing_or_unexpected")
+        add_manifest_reason("dataset_revision", "missing_or_unexpected")
     if manifest.get("split") != EXPECTED_SPLIT:
-        blockers.append("dataset_split:missing_or_unexpected")
+        add_manifest_reason("dataset_split", "missing_or_unexpected")
     if not _SHA256.fullmatch(str(manifest.get("dataset_sha256", ""))):
-        blockers.append("dataset_sha256:missing_or_invalid")
+        add_manifest_reason("dataset_sha256", "missing_or_invalid")
 
     rows: list[dict[str, Any]] = []
     seen: set[str] = set()
     for index, sample in enumerate(samples):
+        row_reasons: list[dict[str, Any]] = []
+
+        def add_sample_reason(
+            field: str,
+            reason: str,
+            task_id: str | None,
+            *,
+            legacy_code: str | None = None,
+        ) -> None:
+            code = f"{field}:{reason}"
+            locator = task_id or f"sample[{index}]"
+            blockers.append(f"{locator}:{legacy_code or code}")
+            detail: dict[str, Any] = {
+                "scope": "sample",
+                "sample_index": index,
+                "field": field,
+                "reason": reason,
+                "code": code,
+            }
+            if task_id is not None:
+                detail["task_id"] = task_id
+            blocked_reasons.append(detail)
+            row_reasons.append(detail)
+
         if not isinstance(sample, dict):
-            blockers.append(f"sample[{index}]:not_an_object")
+            add_sample_reason("sample", "not_an_object", None, legacy_code="not_an_object")
+            rows.append(
+                {
+                    "sample_index": index,
+                    "task_id": None,
+                    "status": "blocked",
+                    "blocked_reasons": row_reasons,
+                }
+            )
             continue
         raw_task_id = sample.get("task_id")
         has_task_id = isinstance(raw_task_id, str) and bool(raw_task_id.strip())
-        task_id = raw_task_id.strip() if has_task_id else f"sample[{index}]"
-        row_blockers: list[str] = []
+        task_id = raw_task_id.strip() if has_task_id else None
         if not has_task_id:
-            row_blockers.append("task_id:missing_or_invalid")
-        if task_id in seen:
-            row_blockers.append("duplicate_task_id")
-        seen.add(task_id)
+            add_sample_reason("task_id", "missing_or_invalid", None)
+        elif task_id in seen:
+            add_sample_reason(
+                "task_id", "duplicate", task_id, legacy_code="duplicate_task_id"
+            )
+        if task_id is not None:
+            seen.add(task_id)
         if not _GIT_SHA.fullmatch(str(sample.get("base_commit", ""))):
-            row_blockers.append("base_commit:missing_or_invalid")
+            add_sample_reason("base_commit", "missing_or_invalid", task_id)
         if not _SHA256.fullmatch(str(sample.get("snapshot_sha256", ""))):
-            row_blockers.append("snapshot_sha256:missing_or_invalid")
+            add_sample_reason("snapshot_sha256", "missing_or_invalid", task_id)
         if not _SHA256.fullmatch(str(sample.get("visible_tests_sha256", ""))):
-            row_blockers.append("visible_tests_sha256:missing_or_invalid")
+            add_sample_reason("visible_tests_sha256", "missing_or_invalid", task_id)
         if not _SHA256.fullmatch(str(sample.get("hidden_test_patch_sha256", ""))):
-            row_blockers.append("hidden_test_patch_sha256:missing_or_invalid")
+            add_sample_reason("hidden_test_patch_sha256", "missing_or_invalid", task_id)
         image_digest = sample.get("docker_image_digest", "")
-        if not isinstance(image_digest, str) or not _IMAGE_DIGEST.fullmatch(image_digest):
-            row_blockers.append("docker_image_digest:missing_or_unpinned")
+        image_digest_valid = isinstance(image_digest, str) and bool(
+            _IMAGE_DIGEST.fullmatch(image_digest)
+        )
+        if not image_digest_valid:
+            add_sample_reason("docker_image_digest", "missing_or_unpinned", task_id)
         if sample.get("local_image_cached") is not True:
-            row_blockers.append("local_image_cache:missing")
-        elif sample.get("observed_local_image_digest") != image_digest:
-            row_blockers.append("local_image_digest:mismatch")
+            add_sample_reason(
+                "local_image_cached", "missing", task_id, legacy_code="local_image_cache:missing"
+            )
+        elif image_digest_valid and sample.get("observed_local_image_digest") != image_digest:
+            add_sample_reason(
+                "observed_local_image_digest",
+                "mismatch",
+                task_id,
+                legacy_code="local_image_digest:mismatch",
+            )
         runtime = sample.get("runtime")
         if not isinstance(runtime, dict) or not runtime.get("python"):
-            row_blockers.append("runtime_python:missing")
+            add_sample_reason("runtime.python", "missing", task_id)
         if (
             not isinstance(runtime, dict)
             or not isinstance(runtime.get("timeout_seconds"), int)
             or isinstance(runtime["timeout_seconds"], bool)
             or runtime["timeout_seconds"] <= 0
         ):
-            row_blockers.append("runtime_timeout_seconds:missing_or_invalid")
+            add_sample_reason("runtime.timeout_seconds", "missing_or_invalid", task_id)
         if sample.get("hidden_test_scope") != "independent_verification_only":
-            row_blockers.append("hidden_test_scope:not_isolated")
+            add_sample_reason("hidden_test_scope", "not_isolated", task_id)
         if sample.get("agent_workspace_has_hidden_tests") is not False:
-            row_blockers.append("hidden_tests_may_enter_agent_workspace")
+            add_sample_reason(
+                "agent_workspace_has_hidden_tests",
+                "not_isolated",
+                task_id,
+                legacy_code="hidden_tests_may_enter_agent_workspace",
+            )
         leaked = _FORBIDDEN_CONTENT_KEYS.intersection(sample)
         if leaked:
-            row_blockers.append("payload_fields_forbidden")
-        if row_blockers:
-            blockers.extend(f"{task_id}:{reason}" for reason in row_blockers)
-        rows.append({"task_id": task_id, "status": "blocked" if row_blockers else "ready"})
+            add_sample_reason(
+                "payload", "fields_forbidden", task_id, legacy_code="payload_fields_forbidden"
+            )
+        rows.append(
+            {
+                "sample_index": index,
+                "task_id": task_id,
+                "status": "blocked" if row_reasons else "ready",
+                "blocked_reasons": row_reasons,
+            }
+        )
 
     return {
         "status": "blocked" if blockers else "ready",
@@ -117,6 +193,7 @@ def validate_materialization(manifest: dict[str, Any]) -> dict[str, Any]:
         "blocked_count": sum(row["status"] == "blocked" for row in rows),
         "samples": rows,
         "blockers": blockers,
+        "blocked_reasons": blocked_reasons,
         "model_calls": 0,
         "downloads": 0,
     }
