@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
+from threading import Barrier
 from types import SimpleNamespace
 
 from codepilot import run_graph
@@ -10,6 +12,20 @@ from codepilot.cli import _print_pending_approval
 from codepilot.schemas import RunResult, Task, ToolCall, ToolResult
 from codepilot.tracing import TraceLogger
 from codepilot.workspace import Workspace
+
+
+def test_writeback_claim_is_atomic_across_concurrent_approvals(tmp_path):
+    database = tmp_path / "state.sqlite"
+    barrier = Barrier(2)
+
+    def claim():
+        barrier.wait(timeout=5)
+        return run_graph._claim_writeback(database, "concurrent-run", "a" * 64)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(pool.map(lambda _index: claim(), range(2)))
+
+    assert sorted(outcomes) == [False, True]
 
 
 def test_pending_approval_output_shows_expiration(tmp_path, capsys):
@@ -235,6 +251,11 @@ def test_valid_approval_revalidates_then_applies_once(tmp_path, monkeypatch):
     assert completed["delivery"] == "applied"
     assert completed["result"]["status"] == "success"
     assert len(applied) == 1
+    approval_window = run_graph._load_approval_window(state_db, run_id)
+    assert approval_window is not None
+    assert not run_graph._claim_writeback(
+        state_db, run_id, approval_window["patch_sha256"]
+    )
     try:
         run_graph.resume_durable_run(
             database=state_db,

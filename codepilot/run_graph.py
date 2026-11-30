@@ -121,6 +121,23 @@ def _load_approval_window(database: Path, run_id: str) -> dict[str, str] | None:
     ))
 
 
+def _claim_writeback(database: Path, run_id: str, patch_sha256: str) -> bool:
+    """Atomically allow one writeback attempt for a run, including concurrent resumes."""
+    with sqlite3.connect(database, timeout=30) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        connection.execute(
+            "CREATE TABLE IF NOT EXISTS writeback_claims ("
+            "run_id TEXT PRIMARY KEY, patch_sha256 TEXT NOT NULL, "
+            "claimed_at TEXT NOT NULL)"
+        )
+        cursor = connection.execute(
+            "INSERT OR IGNORE INTO writeback_claims(run_id, patch_sha256, claimed_at) "
+            "VALUES (?, ?, ?)",
+            (run_id, patch_sha256, _utc_now().isoformat()),
+        )
+        return cursor.rowcount == 1
+
+
 def _approval_expired(window: dict[str, str]) -> bool:
     try:
         expires_at = datetime.fromisoformat(window["expires_at"])
@@ -408,6 +425,15 @@ def _build_graph(
             return {
                 "result": result.model_dump(mode="json"),
                 "delivery": "approval_expired",
+            }
+        if not _claim_writeback(database, state["run_id"], current_hash):
+            result.status = "failed"
+            result.failure_type = "policy"
+            result.error = "此运行的回写已被领取或完成；拒绝重复回写"
+            trace("writeback_finished", state, outcome="duplicate_writeback")
+            return {
+                "result": result.model_dump(mode="json"),
+                "delivery": "duplicate_writeback",
             }
         trace(
             "writeback_started",

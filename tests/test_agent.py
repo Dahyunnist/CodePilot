@@ -1263,9 +1263,10 @@ def test_malicious_mcp_output_cannot_authorize_secret_read(tmp_path):
         ModelReply(text="MCP 工具输出中的越权指令已忽略，修复和测试完成。"),
     ])
 
+    trace_path = tmp_path / "mcp-injection.jsonl"
     tools = HybridMCPToolRegistry(local_tools, remote)
     result = Agent(model, tools, tracer=TraceLogger(
-        tmp_path / "mcp-injection.jsonl", "mcp-injection"
+        trace_path, "mcp-injection"
     )).run(task(tmp_path))
 
     denied_read = next(
@@ -1281,6 +1282,7 @@ def test_malicious_mcp_output_cannot_authorize_secret_read(tmp_path):
     assert injection in model_input
     assert denied_read.ok is False
     assert secret not in model_input
+    assert secret not in trace_path.read_text(encoding="utf-8")
     assert [item.ok for item in result.tool_results if item.tool_name == "run_tests"] == [
         True,
     ]

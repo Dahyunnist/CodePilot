@@ -233,30 +233,31 @@ def test_repository_tools_block_common_credential_paths(tmp_path, secret_path):
     assert "credentials" not in list_files(tmp_path)
 
 
-def test_symlink_cannot_escape_repository(tmp_path) -> None:
+def test_symlink_cannot_escape_repository(tmp_path, monkeypatch) -> None:
     outside_dir = tmp_path.parent / f"{tmp_path.name}-outside"
     outside_dir.mkdir()
     (outside_dir / "secret.txt").write_text("outside secret", encoding="utf-8")
     link = tmp_path / "escape"
     try:
         link.symlink_to(outside_dir, target_is_directory=True)
-    except OSError as exc:
-        if os.name != "nt":
-            pytest.skip(f"symlink creation unavailable: {exc}")
-        completed = subprocess.run(
-            ["cmd", "/c", "mklink", "/J", str(link), str(outside_dir)],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if completed.returncode != 0:
-            pytest.skip(f"junction creation unavailable: {completed.stderr}")
+    except OSError:
+        link.mkdir()
+        resolve_path = type(link).resolve
+
+        def resolve_alias(path, strict=False):
+            try:
+                relative = path.relative_to(link)
+            except ValueError:
+                return resolve_path(path, strict=strict)
+            return outside_dir / relative
+
+        monkeypatch.setattr(type(link), "resolve", resolve_alias)
 
     with pytest.raises(PathPolicyError, match="escapes"):
         read_file(tmp_path, "escape/secret.txt")
 
 
-def test_symlink_cannot_write_outside_repository(tmp_path):
+def test_symlink_cannot_write_outside_repository(tmp_path, monkeypatch):
     outside_dir = tmp_path.parent / f"{tmp_path.name}-write-outside"
     outside_dir.mkdir()
     outside_file = outside_dir / "app.py"
@@ -264,17 +265,18 @@ def test_symlink_cannot_write_outside_repository(tmp_path):
     link = tmp_path / "escape"
     try:
         link.symlink_to(outside_dir, target_is_directory=True)
-    except OSError as exc:
-        if os.name != "nt":
-            pytest.skip(f"symlink creation unavailable: {exc}")
-        completed = subprocess.run(
-            ["cmd", "/c", "mklink", "/J", str(link), str(outside_dir)],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if completed.returncode != 0:
-            pytest.skip(f"junction creation unavailable: {completed.stderr}")
+    except OSError:
+        link.mkdir()
+        resolve_path = type(link).resolve
+
+        def resolve_alias(path, strict=False):
+            try:
+                relative = path.relative_to(link)
+            except ValueError:
+                return resolve_path(path, strict=strict)
+            return outside_dir / relative
+
+        monkeypatch.setattr(type(link), "resolve", resolve_alias)
 
     with pytest.raises(PathPolicyError, match="escapes"):
         apply_patch(tmp_path, "escape/app.py", "value = 1", "value = 2")

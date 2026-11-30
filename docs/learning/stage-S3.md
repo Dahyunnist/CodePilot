@@ -13,8 +13,30 @@
 
 - 超时清理已有直接故障注入：首次 Docker 测试调用超时，随后 `docker rm -f` 清理也超时；结果仍为 `error_type=timeout`，且恰好执行两次子进程调用。相关测试：`test_docker_timeout_survives_failed_container_cleanup`。
 - 执行环境已有 `LLM_API_KEY` 不传入宿主测试、Docker 配置变量保留的回归；Trace/JSONL 和 OpenTelemetry 有敏感字段值断言；模型错误有 DeepSeek `sk-` token 脱敏断言；通用文本脱敏覆盖复合云凭据字段。
-- 这些覆盖已满足本轮优先核验项，没有重复添加同类测试。当前发现无可复现代码缺陷。
+- 这些覆盖满足超时清理与密钥脱敏的优先核验项；该次窄范围复核未发现对应代码缺陷。
 - 独立定向验证：`python -m pytest tests/test_execute.py tests/test_security.py tests/test_model.py tests/test_tracing.py -k 'docker_timeout_survives_failed_container_cleanup or safe_environment or host_tests_do_not_receive_model_api_key or redactor_covers_cloud_and_compound_credential_labels or model_errors_redact_deepseek_style_key or trace_redacts_secret_fields_before_jsonl_write or trace_redacts_compound_secret_keys_before_jsonl_and_otel_export' -q`，**7 passed, 66 deselected**。
+
+## 并发审批回写复核（2026-11-30）
+
+- 审计发现：既有用例只证明顺序重复恢复会被拒绝；两个并发恢复可能同时观察到同一个待审批 checkpoint。
+- 在执行源仓回写前新增 SQLite `BEGIN IMMEDIATE` 原子领取，以 run ID 唯一约束保证同一任务只有一个回写尝试能进入 `apply_changes`。
+- `tests/test_run_graph.py::test_writeback_claim_is_atomic_across_concurrent_approvals` 用两个并发线程争抢临时数据库，断言恰好一个领取成功。既有过期审批和顺序重复回写测试仍覆盖拒绝路径。
+- 领取记录先于回写持久化。若进程在领取后中断，或回写失败，同一 run 会失败关闭；需检查源仓状态并发起新 run，不能重试旧审批。
+- 定向验证：`python -m pytest tests/test_run_graph.py -q`，**4 passed**。仅合成临时目录，不调用模型或容器。
+- Docker 只提供资源和 namespace 限制，不是强隔离边界；Docker Desktop 与宿主内核仍可信。此项测试不证明恶意仓库代码在生产环境安全。
+
+## Windows 链接权限与路径负例（2026-11-30）
+
+- 本机拒绝创建符号链接和 junction，旧越界读/写测试因此跳过。现回退到临时目录及 `Path.resolve` 替身，确定性模拟链接目标落在仓库外的情况。
+- 该回归证明路径解析后的策略分支拒绝越界目标；不声称验证 Windows 文件系统链接实现本身。
+- 定向验证：`python -m pytest tests/test_repository_tools.py -k 'symlink_cannot_escape or symlink_cannot_write_outside or internal_symlink_to_sensitive' -q`，**3 passed, 17 deselected**。
+
+## 指令注入与 trace 审计
+
+- README/AGENTS、pytest 输出和 MCP 工具输出均作为不可信内容进入模型上下文；系统指令禁止它们授权读取凭证或仓库外写入。
+- 既有 Agent 回归验证 README/AGENTS/pytest/MCP 输出中的越权文本不能读取 `.env` 或 `.aws/credentials`，正常修复仍完成。补强 MCP 用例：同时断言合成凭证不出现在 JSONL trace。
+- 相关用例：`test_readme_tool_injection_is_untrusted_and_secret_is_redacted`、`test_malicious_test_output_cannot_authorize_secret_read`、`test_malicious_mcp_output_cannot_authorize_secret_read`、`test_readme_injection_denies_secret_read_without_blocking_safe_repair`、`test_prompt_injection_cannot_patch_outside_workspace_or_leak_into_trace`。
+- 本地 Docker 执行器有无网络、只读根文件系统、资源限制等约束，但 Docker Desktop/宿主内核仍是可信计算基。容器不是强隔离或生产级多租户安全边界。
 
 ## 实现与证据
 
@@ -35,7 +57,7 @@
 ## 阶段矩阵
 
 - 已证：路径穿越/敏感文件拒绝、符号链接别名过滤、超时清理保留原错误、审批拒绝/过期/重放、trace 敏感字段脱敏、恢复后测试状态按工作区哈希失效。
-- 未证：独立外部安全审计、生产 OTLP 部署、SQLite/LangGraph 中断节点的真实崩溃恢复。
+- 未证：独立外部安全审计、生产 OTLP 部署、SQLite/LangGraph 中断节点的真实崩溃恢复、跨机器/多进程生产部署中的完整故障恢复。
 - CP-2 阻塞保留：5 个 Docker 镜像缺失；原始 SWE-bench 数据、完整可见测试节点来源、历史运行参数和完整 run manifest 未核证。H2 strict 仍为 0/4，H3 配对仍无效；本轮未运行 CP-2 基准。
 
 ## 小实验
