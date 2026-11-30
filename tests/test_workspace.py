@@ -235,3 +235,50 @@ def test_workspace_applies_patch_to_unchanged_source_once(tmp_path) -> None:
     assert file.read_text(encoding="utf-8") == "value = 2\n"
     with pytest.raises(WorkspaceError, match="source repository changed"):
         manager.apply_changes(workspace, expected_patch_sha256=patch_sha256)
+
+
+def test_writeback_rejects_source_path_resolution_redirect_to_matching_repository(
+    tmp_path, monkeypatch
+) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    init_repo(source)
+    source_file = source / "app.py"
+    source_file.write_text("value = 1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=source, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "baseline"], cwd=source, check=True)
+    base_commit = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=source, check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+    redirected_source = tmp_path / "redirected-source"
+    shutil.copytree(source, redirected_source)
+    workspace_path = tmp_path / "workspace"
+    shutil.copytree(source, workspace_path)
+    (workspace_path / "app.py").write_text("value = 2\n", encoding="utf-8")
+    workspace = Workspace(source=source, path=workspace_path, base_commit=base_commit)
+    patch = subprocess.run(
+        ["git", "diff", "--binary", "--no-ext-diff", base_commit, "--"],
+        cwd=workspace_path,
+        check=True,
+        capture_output=True,
+    ).stdout
+    patch_sha256 = hashlib.sha256(patch).hexdigest()
+
+    real_resolve = Path.resolve
+
+    def redirect_source(path, strict=False):
+        # Simulate a replaced symlink/junction without requiring OS link privileges.
+        if path == source:
+            return redirected_source
+        return real_resolve(path, strict=strict)
+
+    monkeypatch.setattr(Path, "resolve", redirect_source)
+
+    with pytest.raises(WorkspaceError, match="source repository path changed"):
+        WorkspaceManager(tmp_path / "workspaces").apply_changes(
+            workspace, expected_patch_sha256=patch_sha256
+        )
+
+    assert source_file.read_text(encoding="utf-8") == "value = 1\n"
+    assert (redirected_source / "app.py").read_text(encoding="utf-8") == "value = 1\n"

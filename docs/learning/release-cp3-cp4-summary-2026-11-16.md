@@ -18,6 +18,7 @@
 - MCP 适配器与 Hybrid 工具桥的离线回归注入恶意 `repo_read` 响应；Agent 拒绝读取 `.env`，仍完成本地补丁和测试。响应由本地替身提供，不启动外部 MCP 服务。
 - Trace 身份负例回归验证伪造元数据不能改写真实 run/trace 身份。
 - 回写安全复核发现补丁在最后一次哈希复核后、`apply_changes()` 前仍可被并发改写。现由审批流程把已验证 SHA 传入 `WorkspaceManager.apply_changes()`；回写层对即将应用的确切补丁字节再次核对 SHA，不匹配则拒绝。
+- `WorkspaceManager.apply_changes()` 也核对源仓的当前解析路径仍等于准备工作区时保存的绝对路径；若源仓路径被链接重定向到另一干净且 HEAD 相同的仓库，回写会拒绝。
 - 生产 OTLP Collector 接入与独立安全审计仍未完成。
 
 ## CP-4：Skill 约束
@@ -42,6 +43,12 @@ CP-2 仍被项目级用量、余额和预算证据阻断；本候选没有放宽
 回归：`tests/test_run_graph.py tests/test_workspace.py::test_workspace_applies_patch_to_unchanged_source_once` **6 passed**。新负例在修复前以 `delivery=applied` 失败，修复后为 `delivery=rejected`，源文件不变。只用合成仓库和 scripted 测试工具；无真实模型调用、无 Docker 运行。该回归覆盖本地竞争窗口，不等于多进程文件系统锁或生产安全审计。
 
 CP-3 相关离线回归：`tests/test_agent.py tests/test_execute.py tests/test_repository_tools.py tests/test_run_graph.py tests/test_security.py tests/test_tracing.py` **151 passed**。受限进程环境下，CLI 外部仓库写回筛选因 Windows Git 子进程启动失败而未能验证；随后在 Windows 主机权限下重跑三项 CLI 写回测试，**3 passed、14 deselected，退出码 0**。覆盖成功回写、等待审批时补丁变更拒绝、审批恢复后重新测试。故 CLI 写回链路已有这三项宿主端到端证据；受限环境错误保留为环境限制，不再记作未验收。更广的 CLI 测试运行还发现一个既有脚本 Skill fixture tree SHA 不匹配；未改 fixture，也未把这类失败算作通过。
+
+## CP-3 源仓路径重定向负例（2026-11-30）
+
+审批等待期间若源仓路径被链接重定向到另一份 HEAD 相同、工作区干净的仓库，旧逻辑会跟随 `resolve()` 并把补丁写进错误目录。新增合成回归：两个独立临时仓库有相同基线；测试替换 `Path.resolve()` 结果来模拟源仓链接重定向。初次运行以 `Failed: DID NOT RAISE WorkspaceError` 复现代码缺口，不是 Windows 链接创建权限失败。修复后，回写检查解析后的源路径与保存路径，不一致就拒绝；两个源仓都保持基线。
+
+此回归不创建真实 symlink 或 junction，因此只验证解析路径防护分支，不声称验证 Windows 文件系统链接行为。NN 定向测试：两个工作区写回用例 **2 passed**；`tests/test_run_graph.py` **5 passed**。未调用模型或 Docker。
 
 ## CP-1 / CP-2 离线复核（2026-11-16）
 

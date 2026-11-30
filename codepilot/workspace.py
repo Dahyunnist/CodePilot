@@ -101,6 +101,8 @@ class WorkspaceManager:
     ) -> bool:
         """Apply a successful workspace diff to its unchanged, clean source repo."""
         source = workspace.source.resolve(strict=True)
+        if source != workspace.source.absolute():
+            raise WorkspaceError("source repository path changed during the agent run")
         if _git_output(source, ["rev-parse", "HEAD"]) != workspace.base_commit:
             raise WorkspaceError("source HEAD changed during the agent run")
         if _git_output(source, ["status", "--porcelain", "--untracked-files=all"]):
