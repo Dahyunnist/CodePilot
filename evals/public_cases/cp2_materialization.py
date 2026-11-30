@@ -24,6 +24,19 @@ _FORBIDDEN_CONTENT_KEYS = {
     "prompt",
     "issue_body",
 }
+_MANIFEST_FIELDS = {
+    "dataset", "dataset_revision", "dataset_sha256", "dataset_source_sha256",
+    "source_manifest_sha256", "swebench_code_revision", "split",
+    "materialization_status", "samples", "model_calls", "downloads",
+}
+_SAMPLE_FIELDS = {
+    "task_id", "repository", "license", "base_commit", "pull_request_url",
+    "problem_statement_sha256", "docker_image_tag", "docker_image_digest",
+    "local_image_cached", "observed_local_image_digest", "snapshot_sha256",
+    "visible_tests_sha256", "hidden_test_patch_sha256", "runtime",
+    "hidden_test_scope", "agent_workspace_has_hidden_tests",
+}
+_RUNTIME_FIELDS = {"python", "timeout_seconds"}
 
 
 def _contains_forbidden_content(value: Any) -> bool:
@@ -51,6 +64,12 @@ def validate_materialization(manifest: dict[str, Any]) -> dict[str, Any]:
             {"scope": "manifest", "field": field, "reason": reason, "code": code}
         )
 
+    unknown_manifest_fields = set(manifest) - _MANIFEST_FIELDS
+    if unknown_manifest_fields:
+        add_manifest_reason("fields", "unknown_fields", legacy_code="manifest_fields:unknown")
+    for counter in ("model_calls", "downloads"):
+        if manifest.get(counter, 0) != 0:
+            add_manifest_reason(counter, "must_be_zero")
     if _contains_forbidden_content(manifest):
         add_manifest_reason("payload", "fields_forbidden", legacy_code="payload_fields_forbidden")
     samples = manifest.get("samples")
@@ -128,6 +147,8 @@ def validate_materialization(manifest: dict[str, Any]) -> dict[str, Any]:
             )
         if task_id is not None:
             seen.add(task_id)
+        if set(sample) - _SAMPLE_FIELDS:
+            add_sample_reason("fields", "unknown_fields", task_id)
         if not _GIT_SHA.fullmatch(str(sample.get("base_commit", ""))):
             add_sample_reason("base_commit", "missing_or_invalid", task_id)
         if not _SHA256.fullmatch(str(sample.get("snapshot_sha256", ""))):
@@ -154,6 +175,8 @@ def validate_materialization(manifest: dict[str, Any]) -> dict[str, Any]:
                 legacy_code="local_image_digest:mismatch",
             )
         runtime = sample.get("runtime")
+        if isinstance(runtime, dict) and set(runtime) - _RUNTIME_FIELDS:
+            add_sample_reason("runtime", "unknown_fields", task_id)
         if not isinstance(runtime, dict) or not runtime.get("python"):
             add_sample_reason("runtime.python", "missing", task_id)
         if (

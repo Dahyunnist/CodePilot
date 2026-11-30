@@ -2,6 +2,8 @@ import hashlib
 import json
 from pathlib import Path
 
+import pytest
+
 from evals.public_cases.cp2_materialization import validate_materialization
 
 
@@ -150,6 +152,46 @@ def test_hidden_test_workspace_leak_and_raw_patch_content_block_manifest():
     assert "synthetic-0:hidden_tests_may_enter_agent_workspace" in result["blockers"]
     assert "synthetic-0:payload_fields_forbidden" in result["blockers"]
     assert "synthetic private payload" not in str(result)
+
+
+@pytest.mark.parametrize(
+    ("scope", "field"),
+    [
+        ("manifest", "prompt_text"),
+        ("manifest", "hidden_tests"),
+        ("sample", "gold"),
+        ("sample", "hidden_test_sources"),
+        ("runtime", "command_output"),
+    ],
+)
+def test_unknown_payload_fields_block_materialization_without_echo(scope, field):
+    manifest = _manifest()
+    target = {
+        "manifest": manifest,
+        "sample": manifest["samples"][0],
+        "runtime": manifest["samples"][0]["runtime"],
+    }[scope]
+    target[field] = "SYNTHETIC_PRIVATE_PAYLOAD_SENTINEL"
+
+    result = validate_materialization(manifest)
+
+    assert result["status"] == "blocked"
+    assert "SYNTHETIC_PRIVATE_PAYLOAD_SENTINEL" not in str(result)
+    assert any(reason["reason"] == "unknown_fields" for reason in result["blocked_reasons"])
+
+
+@pytest.mark.parametrize("field", ["model_calls", "downloads"])
+def test_nonzero_execution_counters_block_materialization(field):
+    manifest = _manifest()
+    manifest[field] = 1
+
+    result = validate_materialization(manifest)
+
+    assert result["status"] == "blocked"
+    assert ("manifest", None, field, "must_be_zero") in {
+        (reason["scope"], reason.get("sample_index"), reason["field"], reason["reason"])
+        for reason in result["blocked_reasons"]
+    }
 
 
 def test_wrong_split_or_sample_count_blocks_entire_materialization():

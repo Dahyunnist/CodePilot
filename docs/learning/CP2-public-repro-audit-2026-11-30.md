@@ -72,6 +72,12 @@ python -m evals.public_cases.prepare_swebench_lite --dataset <本地原始数据
 
 复测：`tests/test_cp2_materialization.py tests/test_cp2_repro_audit.py` **17 passed**。本机五题清单仍为 5/5 blocked；`model_calls=0`、`downloads=0`。缺失数据和镜像仍阻断真实复现。
 
+### 物料化字段白名单回归（2026-11-30）
+
+离线审计发现，门禁虽然拦截少数已知 payload 字段，却允许未知字段进入并仍返回 `ready`。合成负例证明顶层 `prompt_text`/`hidden_tests`、样本 `gold`/`hidden_test_sources` 和 runtime `command_output` 均可绕过旧检查。现对 manifest、sample、runtime 三层增加字段白名单；未知字段只报告类别，不把键值回显进结果。输入清单若声称 `model_calls` 或 `downloads` 非零也会 blocked，避免输出固定的零值掩盖输入矛盾。
+
+NN 验证：`python -m pytest tests/test_cp2_materialization.py tests/test_cp2_repro_audit.py -q`，**25 passed**。真实五题清单仍为 blocked；未读取 gold/隐藏测试内容，未调用模型或 Docker。
+
 ## 未执行 run manifest 与实验前置条件（2026-11-30）
 
 新增 `evals/public_cases/cp2/not-executed-run-manifest.json`，明确 `status=not_executed`、`execution_status=blocked`、`model_calls=0`、`container_runs=0`、`result=null`。它只登记可由冻结清单证明的公开数据集名/revision/split、五题数量和 source manifest SHA；数据快照 SHA、run ID、Git SHA、模型、prompt/tool schema SHA、runtime digest、预算、scorer、gold 来源及费用均为 null。blocked reasons 不含原始数据、隐藏测试或 gold 内容。`manifest_sha256` 覆盖规范化 JSON。
