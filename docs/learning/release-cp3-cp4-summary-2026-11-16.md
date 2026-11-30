@@ -41,7 +41,7 @@ CP-2 仍被项目级用量、余额和预算证据阻断；本候选没有放宽
 
 回归：`tests/test_run_graph.py tests/test_workspace.py::test_workspace_applies_patch_to_unchanged_source_once` **6 passed**。新负例在修复前以 `delivery=applied` 失败，修复后为 `delivery=rejected`，源文件不变。只用合成仓库和 scripted 测试工具；无真实模型调用、无 Docker 运行。该回归覆盖本地竞争窗口，不等于多进程文件系统锁或生产安全审计。
 
-CP-3 相关离线回归：`tests/test_agent.py tests/test_execute.py tests/test_repository_tools.py tests/test_run_graph.py tests/test_security.py tests/test_tracing.py` **151 passed**。CLI 外部仓库写回测试因 Windows Git 子进程无法启动 `git clone` 而阻塞（`NtCreateDirectoryObject ... 0xC0000022`），未达到 CLI 端到端验收。更广的 CLI 测试运行还发现一个既有脚本 Skill fixture tree SHA 不匹配；未改 fixture，也未把这类失败算作通过。
+CP-3 相关离线回归：`tests/test_agent.py tests/test_execute.py tests/test_repository_tools.py tests/test_run_graph.py tests/test_security.py tests/test_tracing.py` **151 passed**。受限进程环境下，CLI 外部仓库写回筛选因 Windows Git 子进程启动失败而未能验证；随后在 Windows 主机权限下重跑三项 CLI 写回测试，**3 passed、14 deselected，退出码 0**。覆盖成功回写、等待审批时补丁变更拒绝、审批恢复后重新测试。故 CLI 写回链路已有这三项宿主端到端证据；受限环境错误保留为环境限制，不再记作未验收。更广的 CLI 测试运行还发现一个既有脚本 Skill fixture tree SHA 不匹配；未改 fixture，也未把这类失败算作通过。
 
 ## CP-1 / CP-2 离线复核（2026-11-16）
 
