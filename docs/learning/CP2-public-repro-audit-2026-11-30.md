@@ -6,6 +6,14 @@
 
 安全分支不含原始 SWE-bench 数据、CP-2 物化器或历史运行 manifest。审计工具只投影公开任务身份、许可、base commit、公开 issue 地址和摘要；丢弃隐藏测试与 gold 字段。
 
+## Scripted 单次运行 manifest 阻塞（2026-11-30）
+
+- 当前分支没有 `evals/live_runner.py`。两条 CLI scripted Agent 运行嵌在 `tests/test_cli_e2e.py` 的 pytest 用例中；`evals/skills/cli-scripted-manifest.json` 是冻结输入契约，不是逐次运行记录。
+- `evals/skills/ablation.py` 只投影固定工具选择并报告 `model_calls=0`。`evals/manifest.py` 提供 schema helper，但未连接该测试或 real runner；CP-2 审计快照里的 `per_run_parameters` 保持 null。
+- 因此当前没有安全、稳定的运行时入口可记录 run ID、实际 prompt/tool schema、版本状态和预算；host runtime digest、真实模型 ID/费用也无真实执行上下文。此轮不从测试契约编造完整 run manifest，所有 CP-2 缺项仍为 null/blocked。
+- 状态保持 `blocked`；本轮 `model_calls=0`、`container_runs=0`。本机 API scripted fixture 树 SHA 与冻结值不一致，故当前 CLI scripted 测试在启动轨迹前失败；未改冻结值。CP-2 清单仍不具备可生成逐次 manifest 的运行入口。
+- 下一步需把 scripted 模型轨迹从 pytest 提取到可直接运行的离线 harness；以实际代码与配置算 SHA，以 null 表示无法证明的环境/成本，并输出 `blocked` 原因。再为 real runner 添加同一 schema 接线。该工作仍不读取账单或 gold 内容。
+
 ## 结果
 
 - 原仓冻结清单 SHA-256：`f5455478b96a55ed2504a90fe113c483185ef9e62f4ec3cd65281034818f7700`；共 20 题、5 个仓库。清单记录数据集 revision、上游 SWE-bench 代码 revision、许可、base commit、image tag，以及 issue 摘要哈希。

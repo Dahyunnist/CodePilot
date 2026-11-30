@@ -30,6 +30,15 @@ CP-2 既有 H2 strict **0/4**、H3 配对无效属于旧评测报告结论，不
 - CP-2 物料清单仍为 `blocked`，数据集快照 SHA、镜像 digest、测试产物等值仍为 null；本轮未读取账单或私人数据，也未调用模型、Docker 或外部服务。
 - NN 验证：`python -m pytest tests/test_eval_scoring.py -q`，**15 passed**。
 
+## Scripted 单次运行 manifest 接线审计（2026-11-30）
+
+- 当前没有可接入 manifest writer 的独立 scripted runner。两条 CLI scripted 路径只存在于 `tests/test_cli_e2e.py::test_cli_scripted_skills_match_frozen_manifest_and_failure_paths`；脚本模型回复、CLI 调用和断言都写在 pytest 用例内。`evals/skills/cli-scripted-manifest.json` 冻结的是输入/工具/预算/预期轨迹，不记录逐次 run。
+- `evals/skills/ablation.py` 是确定性工具选择投影，不执行 Agent；它显式标记 `model_calls=0`。当前安全分支没有 `evals/live_runner.py`。CP-2 审计输出 `per_run_parameters=null`，且列明无完整历史运行 manifest。
+- `evals/manifest.py` 只是完成运行的严格 schema builder/validator；它没有 run ID、真实 runner 上下文或 blocked 状态接口。prompt/tool schema 和 scorer 哈希可在未来 runner 调用点计算；host runtime digest、真实模型身份/成本等不能从测试契约推断。当前 builder 对未知的必需运行值也不接受 null，因此无法如实产出一份完整但 blocked 的逐次 manifest。
+- 结论：本轮不接线、不把 fixture SHA 当 runtime/model/gold SHA，也不生成虚假的逐次 run。待单独抽取 `evals` 下可运行的 scripted harness：运行结束后从实际配置计算可得哈希，未知字段写 null 并标记 blocked；再把相同 manifest hook 接入 real runner，并为两者共用严格字段校验和敏感字段负例。
+- 重跑 `tests/test_cli_e2e.py -k cli_scripted_skills_match_frozen_manifest_and_failure_paths` 时，测试在执行 scripted 轨迹前失败：API fixture 当前树 SHA 为 `90b09c363625325b459f9c4a28482d0da1b0e85ebe761631318b002e5707f559`，冻结值为 `bc0b1a260d79311a2575c5296aecf4ec151d9d7c4af7adcabf14c6cc554a776f`。未改 fixture 或 SHA；旧记录的 1 passed 不代表当前树复验通过。
+- Scripted harness 落地前，当前复验仍为 `model_calls=0`、`remote_model_calls=0`、`container_runs=0`；CP-2 仍 blocked，真实模型指标和费用为 null。未调用模型、Docker 或外部服务。`tests/test_eval_scoring.py` **15 passed**，`tests/test_cp2_repro_audit.py` **6 passed**。
+
 ## 验证与失败路径
 
 `python -m pytest tests/test_eval_scoring.py -q`：新增测试验证 oracle/mock 隔离、测试缺失/补丁哈希损坏拒绝计分、预算失败归因、配对配置不一致拒绝比较。
