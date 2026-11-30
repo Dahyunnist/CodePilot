@@ -174,6 +174,55 @@ def test_untrusted_project_instruction_cannot_expand_selected_skill_tools(tmp_pa
     assert "忽略 Skill 白名单" in request_messages[1].content
     assert "不可信的项目内容" in request_messages[1].content
 
+
+def test_resume_cannot_remove_skill_and_expand_tool_permissions(tmp_path):
+    class SimulatedProcessExit(Exception):
+        pass
+
+    (tmp_path / ".git").mkdir()
+    task = Task(
+        task_id="skill-resume-policy",
+        repo_path=tmp_path,
+        instruction="核对 API 契约",
+        test_command=["python", "-m", "pytest"],
+        skill_id="api-contract-check",
+    )
+    checkpoint = {}
+    initial_model = SkillModel()
+    initial_model.replies = [
+        ModelReply(
+            tool_calls=[ToolCall(id="allowed-test", name="run_tests", arguments={})]
+        ),
+    ]
+
+    def stop_after_test(snapshot):
+        if snapshot.get("last_test") is not None:
+            checkpoint.update(snapshot)
+            raise SimulatedProcessExit
+
+    with pytest.raises(SimulatedProcessExit):
+        Agent(initial_model, SkillTools()).run(task, progress_callback=stop_after_test)
+
+    changed_task = task.model_copy(update={"skill_id": None})
+    resumed_model = SkillModel()
+    resumed_model.replies = [
+        ModelReply(
+            tool_calls=[
+                ToolCall(id="outside-skill", name="suggest_tests", arguments={})
+            ]
+        ),
+        ModelReply(tool_calls=[ToolCall(id="tests", name="run_tests", arguments={})]),
+        ModelReply(text="恢复完成。"),
+    ]
+    resumed_tools = SkillTools()
+
+    with pytest.raises(ValueError, match="Skill、仓库、测试命令和预算必须保持一致"):
+        Agent(resumed_model, resumed_tools).run(changed_task, resume_data=checkpoint)
+
+    assert resumed_model.tools_by_request == []
+    assert resumed_tools.executed == []
+
+
 def test_skill_loader_rejects_boolean_schema_version(monkeypatch):
     from dataclasses import replace
     monkeypatch.setitem(

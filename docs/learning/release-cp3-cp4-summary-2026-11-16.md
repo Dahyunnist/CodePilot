@@ -25,6 +25,7 @@
 
 - Skill 定义输入契约、允许工具、预算和退出条件。
 - Skill 工具白名单在模型可见工具和 Agent 执行层分别校验。
+- 持久化 Agent 恢复会校验完整任务配置；Skill、仓库、测试命令或预算变化时拒绝恢复，防止同一 task ID 改变工具权限或资源上限。
 - 离线消融只用固定的普通 fixture 投影约束；`model_calls=0`，不代表模型效果比较。
 - 因而 CP-4 的离线约束/回归范围可验收；真实仓库修复效果和 Skill 收益未由此验收。
 
@@ -49,6 +50,12 @@ CP-3 相关离线回归：`tests/test_agent.py tests/test_execute.py tests/test_
 审批等待期间若源仓路径被链接重定向到另一份 HEAD 相同、工作区干净的仓库，旧逻辑会跟随 `resolve()` 并把补丁写进错误目录。新增合成回归：两个独立临时仓库有相同基线；测试替换 `Path.resolve()` 结果来模拟源仓链接重定向。初次运行以 `Failed: DID NOT RAISE WorkspaceError` 复现代码缺口，不是 Windows 链接创建权限失败。修复后，回写检查解析后的源路径与保存路径，不一致就拒绝；两个源仓都保持基线。
 
 此回归不创建真实 symlink 或 junction，因此只验证解析路径防护分支，不声称验证 Windows 文件系统链接行为。NN 定向测试：两个工作区写回用例 **2 passed**；`tests/test_run_graph.py` **5 passed**。未调用模型或 Docker。
+
+## CP-4 恢复时 Skill 策略绑定（2026-11-30）
+
+发现 Agent 恢复只比对 `task_id`。持久化任务若使用 `api-contract-check`，调用者可用同一 ID、移除 Skill 的新 `Task` 恢复；旧逻辑不会在请求模型前拒绝，因而可能扩大工具集与预算。现要求恢复时持久化 `Task` 与传入配置完整相等；Skill、仓库、测试命令或预算变化即失败关闭。
+
+合成测试先以 `Failed: DID NOT RAISE ValueError` 复现；修复后确认变更 Skill 的恢复在模型请求和工具执行前被拒绝。NN 测试：`tests/test_skills.py tests/test_skill_ablation.py` **12 passed**；`tests/test_agent.py -k resume` **6 passed, 59 deselected**。不调用真实模型或 Docker。
 
 ## CP-1 / CP-2 离线复核（2026-11-16）
 

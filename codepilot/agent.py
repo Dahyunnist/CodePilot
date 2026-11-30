@@ -154,6 +154,10 @@ class Agent:
             state = AgentState.model_validate(resume_data["agent_state"])
             if state.task.task_id != task.task_id:
                 raise ValueError("持久化任务与恢复任务 ID 不匹配")
+            if state.task != task:
+                raise ValueError(
+                    "持久化任务配置与恢复任务不匹配；Skill、仓库、测试命令和预算必须保持一致"
+                )
             if state.status in {"needs_approval", "needs_user_input"}:
                 state.transition("running")
             tool_results = [
