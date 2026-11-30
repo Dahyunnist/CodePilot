@@ -69,3 +69,18 @@ Trace 字段/事件核验：
 - Trace/OTel 故意不记录 prompt、任务描述、工具参数、命令正文、补丁正文或 gold 内容。成本、数据集与 prompt/tool schema 的稳定版本哈希应由未来评测 manifest 保存，并继续排除秘密值和正文。
 
 新增仅供评测的最小 manifest 构造/校验函数；不接入 CLI，因此不会生成虚假的历史 run 记录。测试覆盖拒答、审批等待、缺 hidden 证据、oracle/mock 隔离、报告不泄漏 prompt/gold/key、manifest 完整性与改写检测。相关套件：`python -m pytest tests/test_agent.py tests/test_model.py tests/test_eval_scoring.py tests/test_tracing.py tests/test_run_graph.py tests/test_skill_ablation.py -q`，**116 passed**。覆盖预先取消、模型返回时取消、已返回工具调用不执行、默认关闭重试、显式瞬时重试及非瞬时错误不重试。未调用模型或 Docker。
+
+## 两种 Skill 的 CLI scripted 对照（2026-11-30）
+
+新增 `evals/skills/cli-scripted-manifest.json`，冻结两种工作流的输入契约、精确工具白名单、步数/测试/token 预算、退出条件与预期失败轨迹；SHA-256 由测试重算。测试还逐项比对 manifest 和 `codepilot.skills.SKILLS`，防止两处定义漂移。
+
+| Skill | 输入与预算 | CLI 脚本失败轨迹 |
+|---|---|---|
+| `pytest-failure-triage` | parse-config 失败任务；10 步、3 次测试、18000 tokens；允许 pytest 定位、补丁、测试和 diff 工具 | 基线测试失败，最小补丁后测试通过 |
+| `api-contract-check` | 合成分页 API 契约；12 步、4 次测试、24000 tokens；允许跨文件定位与验证，不允许 `suggest_tests` | 尝试白名单外工具被拒，再修服务端和客户端；定向及完整测试通过 |
+
+CLI scripted 集成验证状态、模型可见工具、Skill prompt、工具拒绝 trace、测试轨迹和文件修改。pytest 案例为 7 个脚本轮次，API 案例为 11 个；远端模型调用和容器运行均为 0。测试在临时合成仓库运行主机 pytest。由于本执行环境的 Windows Git clone 子进程无法启动，测试替身跳过 `WorkspaceManager.prepare`，所以不覆盖仓库克隆隔离或源仓回写。
+
+命令：`python -m pytest tests/test_cli_e2e.py -k cli_scripted_skills_match_frozen_manifest_and_failure_paths -q`，**1 passed**；Skill/消融定向集：`python -m pytest tests/test_skills.py tests/test_skill_ablation.py tests/test_agent.py -k 'skill or ablation' -q`，**12 passed, 64 deselected**。
+
+这些结果只证明 CLI、白名单与 scripted 交互契约在固定脚本下可运行。Scripted model 不作推理，结果不能当真实模型成功率、Skill 提升幅度或生产仓库收益；没有伪造成本或提升数据。

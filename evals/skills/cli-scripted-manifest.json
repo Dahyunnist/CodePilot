@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "kind": "offline_cli_skill_contract",
+  "evidence_kind": "scripted_oracle",
+  "remote_model_calls": 0,
+  "container_runs": 0,
+  "workspace_preparation": "temporary synthetic repositories; WorkspaceManager.prepare is stubbed",
+  "cases": [
+    {
+      "case_id": "cli-pytest-failure-triage",
+      "skill_id": "pytest-failure-triage",
+      "repository_fixture": "evals/cases/parse-config/repo",
+      "instruction": "修复 parse_config 空输入和空白行处理错误，保留其他解析行为。",
+      "test_command": ["python", "-m", "pytest", "tests", "-q"],
+      "budget": {"max_steps": 10, "max_test_attempts": 3, "max_total_tokens": 18000},
+      "input_contract": [
+        "必需：任务说明/失败现象",
+        "必需：目标仓库",
+        "必需：pytest 测试命令",
+        "可选：已有失败日志"
+      ],
+      "allowed_tools": [
+        "apply_patch", "find_references", "git_diff", "list_files",
+        "project_map", "read_file", "read_project_instructions", "run_selected_tests",
+        "run_tests", "search_code", "search_symbols", "suggest_tests"
+      ],
+      "exit_conditions": [
+        "完整测试通过后总结修复与验证证据。",
+        "依赖缺失、无法复现或根因证据不足时停止，并说明用户需补充/执行的事项。",
+        "需求存在歧义时暂停并向用户确认，不猜测行为契约。"
+      ],
+      "expected_failure_trajectory": "首次测试失败 -> 最小补丁 -> 完整测试通过",
+      "scripted_model_turns": 7
+    },
+    {
+      "case_id": "cli-api-contract-check",
+      "skill_id": "api-contract-check",
+      "repository_fixture": "temporary synthetic pagination repository",
+      "instruction": "统一分页契约为 items 和 next_cursor；游标 0 有效，末页 next_cursor 为 null。",
+      "test_command": ["python", "-m", "pytest", "tests", "-q"],
+      "budget": {"max_steps": 12, "max_test_attempts": 4, "max_total_tokens": 24000},
+      "input_contract": [
+        "必需：API 行为或兼容性目标",
+        "必需：目标仓库",
+        "必需：相关测试命令",
+        "可选：接口入口、schema、调用方线索"
+      ],
+      "allowed_tools": [
+        "apply_patch", "find_references", "git_diff", "list_files",
+        "project_map", "read_file", "read_project_instructions", "run_selected_tests",
+        "run_tests", "search_code", "search_symbols"
+      ],
+      "exit_conditions": [
+        "完整测试通过后总结 API 契约、修改文件和验证结果。",
+        "兼容策略或错误语义不明确时暂停并询问用户。",
+        "缺少测试环境或运行依赖时停止，并说明具体阻塞。"
+      ],
+      "expected_failure_trajectory": "白名单外 suggest_tests 调用被拒绝 -> 跨文件契约修复 -> 定向和完整测试通过",
+      "scripted_model_turns": 11
+    }
+  ],
+  "interpretation": "CLI 与 Skill 契约的离线集成测试，不是模型能力对照或成功率结果。",
+  "manifest_sha256": "fc0341886d6e272371687c38e7718dcc0342272de4e7d97b318725fc513afe69"
+}
