@@ -4,6 +4,11 @@
 
 本轮核对 checkpoint 恢复时旧测试结果的有效性。Agent 只有在恢复仓库工作区 SHA-256 与保存值相同后，才可复用旧测试结果。缺少哈希或哈希不匹配时，必须清除旧结果并重新测试。
 
+后续离线补测覆盖 Docker daemon 不可用错误分类：`Cannot connect to the Docker daemon` 与 `Error during connect` 必须作为执行环境错误返回，不能误记为测试失败或通过。
+
+- `tests/test_execute.py::test_docker_daemon_unavailable_is_execution_error` 新增两种 daemon 错误样式的合成回归；并与既有权限拒绝用例一同运行。命令：`python -m pytest tests/test_execute.py -k 'docker_daemon_unavailable or docker_daemon_permission_error' -q`，**3 passed, 20 deselected**。
+- 无产品代码缺陷：现有执行器已将这两类 daemon 错误映射为 `execution`；此前缺少对应错误字符串的直接回归。
+
 ## 实现与证据
 
 - `codepilot/agent.py` 在恢复 `last_test` 后比较 `workspace_state_sha256`。缺少值时记录 `workspace_state_unknown`；不匹配时记录 `workspace_state_changed`；两种情况都丢弃旧测试结果。
@@ -23,7 +28,7 @@
 ## 阶段矩阵
 
 - 已证：路径穿越/敏感文件拒绝、符号链接别名过滤、超时清理保留原错误、审批拒绝/过期/重放、trace 敏感字段脱敏、恢复后测试状态按工作区哈希失效。
-- 未证：独立外部安全审计、生产 OTLP 部署、真实跨进程 checkpoint 存储恢复。
+- 未证：独立外部安全审计、生产 OTLP 部署、SQLite/LangGraph 中断节点的真实崩溃恢复。
 - CP-2 阻塞保留：5 个 Docker 镜像缺失；原始 SWE-bench 数据、完整可见测试节点来源、历史运行参数和完整 run manifest 未核证。H2 strict 仍为 0/4，H3 配对仍无效；本轮未运行 CP-2 基准。
 
 ## 小实验

@@ -206,6 +206,31 @@ def test_docker_daemon_permission_error_is_not_a_test_failure(tmp_path, monkeypa
     assert result.error_type == "execution"
 
 
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Cannot connect to the Docker daemon at npipe:////./pipe/docker_engine",
+        "Error during connect: this error may indicate that the docker daemon is not running",
+    ],
+)
+def test_docker_daemon_unavailable_is_execution_error(tmp_path, monkeypatch, message) -> None:
+    monkeypatch.setattr(
+        "codepilot.tools.execute.subprocess.run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(args[0], 125, "", message),
+    )
+
+    result = run_tests(
+        tmp_path,
+        ["python", "-m", "pytest", "-q"],
+        execution_mode="docker",
+    )
+
+    assert result.ok is False
+    assert result.exit_code == 125
+    assert result.error_type == "execution"
+    assert message in result.stderr
+
+
 def test_docker_timeout_survives_failed_container_cleanup(tmp_path, monkeypatch) -> None:
     calls = 0
 
