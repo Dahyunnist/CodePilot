@@ -10,6 +10,13 @@ def test_skill_ablation_is_deterministic_fixture_only():
     report = module.run()
     assert report["deterministic_fixture"] is True
     assert report["model_calls"] == 0
+    assert report["paired_model_experiment"] is False
+    assert report["real_model_metrics"] == {
+        "sample_count": 0,
+        "success_rate": None,
+        "cost_usd": None,
+        "skill_effect": None,
+    }
     assert report["manifest"]["fixture"] == "evals/skills/paired-smoke.json"
     assert len(report["manifest"]["fixture_sha256"]) == 64
     assert report["manifest"]["skill_schema_versions"] == [1]

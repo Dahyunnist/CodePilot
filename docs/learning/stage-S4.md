@@ -70,9 +70,9 @@ Trace 字段/事件核验：
 
 新增仅供评测的最小 manifest 构造/校验函数；不接入 CLI，因此不会生成虚假的历史 run 记录。测试覆盖拒答、审批等待、缺 hidden 证据、oracle/mock 隔离、报告不泄漏 prompt/gold/key、manifest 完整性与改写检测。相关套件：`python -m pytest tests/test_agent.py tests/test_model.py tests/test_eval_scoring.py tests/test_tracing.py tests/test_run_graph.py tests/test_skill_ablation.py -q`，**116 passed**。覆盖预先取消、模型返回时取消、已返回工具调用不执行、默认关闭重试、显式瞬时重试及非瞬时错误不重试。未调用模型或 Docker。
 
-## 两种 Skill 的 CLI scripted 对照（2026-11-30）
+## 两种 Skill 的 CLI scripted 契约（2026-11-30）
 
-新增 `evals/skills/cli-scripted-manifest.json`，冻结两种工作流的输入契约、精确工具白名单、步数/测试/token 预算、退出条件与预期失败轨迹；SHA-256 由测试重算。测试还逐项比对 manifest 和 `codepilot.skills.SKILLS`，防止两处定义漂移。
+新增 `evals/skills/cli-scripted-manifest.json`，冻结两种工作流的输入契约、精确工具白名单、步数/测试/token 预算、退出条件、预期失败轨迹及仓库 fixture 树 SHA-256。测试重算 manifest 和两个 fixture 树的哈希，并逐项比对 manifest 与 `codepilot.skills.SKILLS`，防止定义漂移。
 
 | Skill | 输入与预算 | CLI 脚本失败轨迹 |
 |---|---|---|
@@ -80,6 +80,10 @@ Trace 字段/事件核验：
 | `api-contract-check` | 合成分页 API 契约；12 步、4 次测试、24000 tokens；允许跨文件定位与验证，不允许 `suggest_tests` | 尝试白名单外工具被拒，再修服务端和客户端；定向及完整测试通过 |
 
 CLI scripted 集成验证状态、模型可见工具、Skill prompt、工具拒绝 trace、测试轨迹和文件修改。pytest 案例为 7 个脚本轮次，API 案例为 11 个；远端模型调用和容器运行均为 0。测试在临时合成仓库运行主机 pytest。由于本执行环境的 Windows Git clone 子进程无法启动，测试替身跳过 `WorkspaceManager.prepare`，所以不覆盖仓库克隆隔离或源仓回写。
+
+Manifest 明确 `paired_model_experiment=false`，真实模型样本数为 0，成功率、费用和 Skill 效应均为 `null`。两例使用不同任务，没有无 Skill 基线；这是契约回归，不是 A/B 实验。Manifest 是冻结输入与报告边界，不是带真实模型成绩的 run report。
+
+既有 `evals/skills/ablation.py` 输出也加了相同的真实模型指标隔离字段；其固定工具选择结果不能填入成功率、成本或 Skill 效应。
 
 命令：`python -m pytest tests/test_cli_e2e.py -k cli_scripted_skills_match_frozen_manifest_and_failure_paths -q`，**1 passed**；Skill/消融定向集：`python -m pytest tests/test_skills.py tests/test_skill_ablation.py tests/test_agent.py -k 'skill or ablation' -q`，**12 passed, 64 deselected**。
 

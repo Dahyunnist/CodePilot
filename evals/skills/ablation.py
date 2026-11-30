@@ -58,6 +58,13 @@ def run():
         "kind": "deterministic_skill_ablation_fixture",
         "deterministic_fixture": True,
         "model_calls": 0,
+        "paired_model_experiment": False,
+        "real_model_metrics": {
+            "sample_count": 0,
+            "success_rate": None,
+            "cost_usd": None,
+            "skill_effect": None,
+        },
         "manifest": {
             "fixture": FIXTURE.relative_to(ROOT).as_posix(),
             "fixture_sha256": hashlib.sha256(FIXTURE.read_bytes()).hexdigest(),

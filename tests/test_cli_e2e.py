@@ -158,36 +158,31 @@ def make_demo_repo(tmp_path: Path) -> Path:
 
 def make_api_contract_repo(tmp_path: Path) -> Path:
     repo = tmp_path / "api-contract-repo"
-    (repo / "tests").mkdir(parents=True)
-    (repo / "service.py").write_text(
-        "def paginate(items, cursor, page_size):\n"
-        "    cursor = cursor or 1\n"
-        "    next_cursor = cursor + page_size if cursor + page_size < len(items) else 0\n"
-        "    return {\"items\": items[cursor:cursor + page_size], \"nextCursor\": next_cursor}\n",
-        encoding="utf-8",
+    fixture = (
+        Path(__file__).parents[1]
+        / "evals"
+        / "skills"
+        / "cases"
+        / "cli-api-contract-check"
+        / "repo"
     )
-    (repo / "client.py").write_text(
-        'def consume(payload):\n    return payload["results"], payload.get("nextCursor")\n',
-        encoding="utf-8",
-    )
-    (repo / "tests" / "test_api.py").write_text(
-        "from client import consume\nfrom service import paginate\n\n"
-        "def test_first_page_keeps_zero_cursor_and_shared_fields():\n"
-        "    page = paginate([\"a\", \"b\", \"c\"], 0, 2)\n"
-        "    assert page == {\"items\": [\"a\", \"b\"], \"next_cursor\": 2}\n"
-        "    assert consume(page) == ([\"a\", \"b\"], 2)\n\n"
-        "def test_last_page_uses_null_cursor():\n"
-        "    page = paginate([\"a\", \"b\", \"c\"], 2, 2)\n"
-        "    assert page == {\"items\": [\"c\"], \"next_cursor\": None}\n"
-        "    assert consume(page) == ([\"c\"], None)\n",
-        encoding="utf-8",
-    )
+    shutil.copytree(fixture, repo)
     subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
     subprocess.run(["git", "config", "user.email", "tests@example.invalid"], cwd=repo, check=True)
     subprocess.run(["git", "config", "user.name", "CodePilot Tests"], cwd=repo, check=True)
     subprocess.run(["git", "add", "."], cwd=repo, check=True)
     subprocess.run(["git", "commit", "-q", "-m", "api contract baseline"], cwd=repo, check=True)
     return repo
+
+
+def fixture_tree_sha256(root: Path) -> str:
+    files = {}
+    for path in sorted(root.rglob("*")):
+        if path.is_file() and not ({".git", "__pycache__", ".pytest_cache"} & set(path.parts)):
+            relative = path.relative_to(root).as_posix()
+            files[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
+    canonical = json.dumps(files, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def test_cli_validates_model_config_before_creating_workspace(
@@ -300,10 +295,21 @@ def test_cli_scripted_skills_match_frozen_manifest_and_failure_paths(
     assert manifest["evidence_kind"] == "scripted_oracle"
     assert manifest["remote_model_calls"] == manifest["container_runs"] == 0
     assert "WorkspaceManager.prepare is stubbed" in manifest["workspace_preparation"]
+    assert manifest["paired_model_experiment"] is False
+    assert manifest["real_model_metrics"] == {
+        "sample_count": 0,
+        "success_rate": None,
+        "cost_usd": None,
+        "skill_effect": None,
+    }
 
     pytest_case, api_case = manifest["cases"]
+    fixture_root = Path(__file__).parents[1]
     for case in manifest["cases"]:
         skill = get_skill(case["skill_id"])
+        assert fixture_tree_sha256(
+            fixture_root / case["repository_fixture"]
+        ) == case["repository_tree_sha256"]
         assert case["input_contract"] == list(skill.input_contract)
         assert case["allowed_tools"] == sorted(skill.allowed_tools)
         assert case["exit_conditions"] == list(skill.exit_conditions)

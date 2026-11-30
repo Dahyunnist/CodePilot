@@ -5,11 +5,19 @@
   "remote_model_calls": 0,
   "container_runs": 0,
   "workspace_preparation": "temporary synthetic repositories; WorkspaceManager.prepare is stubbed",
+  "paired_model_experiment": false,
+  "real_model_metrics": {
+    "sample_count": 0,
+    "success_rate": null,
+    "cost_usd": null,
+    "skill_effect": null
+  },
   "cases": [
     {
       "case_id": "cli-pytest-failure-triage",
       "skill_id": "pytest-failure-triage",
       "repository_fixture": "evals/cases/parse-config/repo",
+      "repository_tree_sha256": "5ba071dcc6593f32e892830c470facbfba271b864d58ecabf5bec87829c4696c",
       "instruction": "修复 parse_config 空输入和空白行处理错误，保留其他解析行为。",
       "test_command": ["python", "-m", "pytest", "tests", "-q"],
       "budget": {"max_steps": 10, "max_test_attempts": 3, "max_total_tokens": 18000},
@@ -35,7 +43,8 @@
     {
       "case_id": "cli-api-contract-check",
       "skill_id": "api-contract-check",
-      "repository_fixture": "temporary synthetic pagination repository",
+      "repository_fixture": "evals/skills/cases/cli-api-contract-check/repo",
+      "repository_tree_sha256": "bc0b1a260d79311a2575c5296aecf4ec151d9d7c4af7adcabf14c6cc554a776f",
       "instruction": "统一分页契约为 items 和 next_cursor；游标 0 有效，末页 next_cursor 为 null。",
       "test_command": ["python", "-m", "pytest", "tests", "-q"],
       "budget": {"max_steps": 12, "max_test_attempts": 4, "max_total_tokens": 24000},
@@ -59,6 +68,6 @@
       "scripted_model_turns": 11
     }
   ],
-  "interpretation": "CLI 与 Skill 契约的离线集成测试，不是模型能力对照或成功率结果。",
-  "manifest_sha256": "fc0341886d6e272371687c38e7718dcc0342272de4e7d97b318725fc513afe69"
+  "interpretation": "按不同任务分别检查 CLI 和 Skill 契约；没有无 Skill 对照组，不是模型能力对照或成功率结果。",
+  "manifest_sha256": "21ef4508cb92edfbdd8faf33b1336e1b2f540d8aa5810be93af7ee7fa65ed500"
 }
