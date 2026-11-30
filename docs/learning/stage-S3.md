@@ -9,6 +9,13 @@
 - `tests/test_execute.py::test_docker_daemon_unavailable_is_execution_error` 新增两种 daemon 错误样式的合成回归；并与既有权限拒绝用例一同运行。命令：`python -m pytest tests/test_execute.py -k 'docker_daemon_unavailable or docker_daemon_permission_error' -q`，**3 passed, 20 deselected**。
 - 无产品代码缺陷：现有执行器已将这两类 daemon 错误映射为 `execution`；此前缺少对应错误字符串的直接回归。
 
+## 超时清理与密钥脱敏复核（2026-11-30）
+
+- 超时清理已有直接故障注入：首次 Docker 测试调用超时，随后 `docker rm -f` 清理也超时；结果仍为 `error_type=timeout`，且恰好执行两次子进程调用。相关测试：`test_docker_timeout_survives_failed_container_cleanup`。
+- 执行环境已有 `LLM_API_KEY` 不传入宿主测试、Docker 配置变量保留的回归；Trace/JSONL 和 OpenTelemetry 有敏感字段值断言；模型错误有 DeepSeek `sk-` token 脱敏断言；通用文本脱敏覆盖复合云凭据字段。
+- 这些覆盖已满足本轮优先核验项，没有重复添加同类测试。当前发现无可复现代码缺陷。
+- 独立定向验证：`python -m pytest tests/test_execute.py tests/test_security.py tests/test_model.py tests/test_tracing.py -k 'docker_timeout_survives_failed_container_cleanup or safe_environment or host_tests_do_not_receive_model_api_key or redactor_covers_cloud_and_compound_credential_labels or model_errors_redact_deepseek_style_key or trace_redacts_secret_fields_before_jsonl_write or trace_redacts_compound_secret_keys_before_jsonl_and_otel_export' -q`，**7 passed, 66 deselected**。
+
 ## 实现与证据
 
 - `codepilot/agent.py` 在恢复 `last_test` 后比较 `workspace_state_sha256`。缺少值时记录 `workspace_state_unknown`；不匹配时记录 `workspace_state_changed`；两种情况都丢弃旧测试结果。
