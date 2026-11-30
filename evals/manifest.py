@@ -4,11 +4,17 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from typing import Any
 
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
+_MANIFEST_FIELDS = frozenset({
+    "schema_version", "project", "git_sha", "dataset", "model",
+    "prompt_sha256", "tool_schema_sha256", "runtime_digest", "budget",
+    "scorer_sha256", "gold_source", "cost_usd", "manifest_sha256",
+})
 
 
 def build_run_manifest(
@@ -40,7 +46,12 @@ def build_run_manifest(
         raise ValueError("runtime_digest must be sha256:<64 lowercase hex>")
     if any(not isinstance(value, int) or isinstance(value, bool) or value <= 0 for value in (max_steps, max_tokens)):
         raise ValueError("max_steps and max_tokens must be positive integers")
-    if cost_usd is not None and (not isinstance(cost_usd, (int, float)) or cost_usd < 0):
+    if cost_usd is not None and (
+        not isinstance(cost_usd, (int, float))
+        or isinstance(cost_usd, bool)
+        or not math.isfinite(cost_usd)
+        or cost_usd < 0
+    ):
         raise ValueError("cost_usd must be null or a non-negative number")
     hashes = {
         "dataset_sha256": dataset_sha256,
@@ -75,31 +86,69 @@ def build_run_manifest(
 
 def validate_run_manifest(manifest: dict[str, Any]) -> bool:
     """Validate the manifest digest and its required provenance fields."""
+    if not isinstance(manifest, dict) or set(manifest) != _MANIFEST_FIELDS:
+        return False
     digest = manifest.get("manifest_sha256")
     if not isinstance(digest, str) or not _SHA256.fullmatch(digest):
         return False
     payload = {key: value for key, value in manifest.items() if key != "manifest_sha256"}
-    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    try:
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    except (TypeError, ValueError):
+        return False
     if hashlib.sha256(canonical.encode("utf-8")).hexdigest() != digest:
         return False
     try:
+        dataset = payload["dataset"]
+        budget = payload["budget"]
+        gold_source = payload["gold_source"]
+        cost = payload["cost_usd"]
+        if not isinstance(dataset, dict) or set(dataset) != {"name", "sha256", "split"}:
+            return False
+        if not isinstance(budget, dict) or set(budget) != {"max_steps", "max_tokens"}:
+            return False
+        if not isinstance(gold_source, dict) or set(gold_source) != {"name", "sha256"}:
+            return False
+        if type(payload["schema_version"]) is not int or payload["schema_version"] != 1:
+            return False
+        if (
+            not isinstance(payload["project"], str)
+            or not payload["project"]
+            or "/" in payload["project"]
+            or "\\" in payload["project"]
+        ):
+            return False
+        if not isinstance(payload["model"], str) or not payload["model"]:
+            return False
+        if not isinstance(dataset["name"], str) or not dataset["name"]:
+            return False
+        if not isinstance(dataset["split"], str) or not dataset["split"]:
+            return False
+        if not isinstance(gold_source["name"], str) or not gold_source["name"]:
+            return False
+        if any(
+            type(budget[field]) is not int or budget[field] <= 0
+            for field in ("max_steps", "max_tokens")
+        ):
+            return False
+        if cost is not None and (
+            not isinstance(cost, (int, float))
+            or isinstance(cost, bool)
+            or not math.isfinite(cost)
+            or cost < 0
+        ):
+            return False
         return bool(
-            payload["project"]
-            and re.fullmatch(r"[0-9a-f]{40}", payload["git_sha"])
-            and payload["dataset"]["name"]
-            and _SHA256.fullmatch(payload["dataset"]["sha256"])
-            and payload["dataset"]["split"]
-            and payload["model"]
+            re.fullmatch(r"[0-9a-f]{40}", payload["git_sha"])
+            and _SHA256.fullmatch(dataset["sha256"])
             and _SHA256.fullmatch(payload["prompt_sha256"])
             and _SHA256.fullmatch(payload["tool_schema_sha256"])
             and _SHA256.fullmatch(payload["scorer_sha256"])
+            and isinstance(payload["runtime_digest"], str)
             and payload["runtime_digest"].startswith("sha256:")
             and _SHA256.fullmatch(payload["runtime_digest"][7:])
-            and payload["gold_source"]["name"] != payload["dataset"]["name"]
-            and _SHA256.fullmatch(payload["gold_source"]["sha256"])
-            and payload["budget"]["max_steps"] > 0
-            and payload["budget"]["max_tokens"] > 0
-            and (payload["cost_usd"] is None or payload["cost_usd"] >= 0)
+            and gold_source["name"] != dataset["name"]
+            and _SHA256.fullmatch(gold_source["sha256"])
         )
     except (KeyError, TypeError):
         return False

@@ -21,6 +21,15 @@ CP-2 既有 H2 strict **0/4**、H3 配对无效属于旧评测报告结论，不
 - 配对校验要求任务清单、仓库树、可见测试、运行配置、模型和 Agent 源码 SHA 一致。仅实验变体可不同。
 - 未运行模型或 Docker；未读取 hidden/gold 内容。没有真实模型评测结果。
 
+## 共享 run manifest schema 审计（2026-11-30）
+
+- `evals/manifest.py` 提供单次运行 manifest 的构造/校验合同；它没有接入 CLI 或评测 runner，仓库中没有可核验的真实运行 manifest。合同测试中的 SHA、模型名和 gold 来源只是合成 fixture，不能当作冻结评测结果。
+- 合同字段逐项包括 project/git SHA、dataset SHA 与 split、model、prompt/tool-schema SHA、runtime digest、steps/token 预算、scorer SHA、独立 gold source 与 SHA、cost。cost 可为 `null`；其余字段对可验收运行必需。
+- 校验器原先会接受任意额外字段；只要调用者重算顶层 SHA，便可把 prompt、API key、hidden-test 清单或 gold patch 正文塞进 manifest。四个合成负例均先复现并失败；现对顶层及 dataset、budget、gold_source 子对象采用精确字段集合，未知字段均拒绝。
+- 成本允许 `null`；布尔、负数、NaN 和 Infinity 均拒绝。已知哈希、split、模型、运行时 digest、预算、scorer 和独立 gold 来源仍按合同校验；缺失不能由 fixture 推导的真实运行值不补造。
+- CP-2 物料清单仍为 `blocked`，数据集快照 SHA、镜像 digest、测试产物等值仍为 null；本轮未读取账单或私人数据，也未调用模型、Docker 或外部服务。
+- NN 验证：`python -m pytest tests/test_eval_scoring.py -q`，**15 passed**。
+
 ## 验证与失败路径
 
 `python -m pytest tests/test_eval_scoring.py -q`：新增测试验证 oracle/mock 隔离、测试缺失/补丁哈希损坏拒绝计分、预算失败归因、配对配置不一致拒绝比较。

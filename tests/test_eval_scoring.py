@@ -1,3 +1,6 @@
+import hashlib
+import json
+
 import pytest
 
 from evals.scoring import pair_mismatches, strict_model_pass, summarize
@@ -106,6 +109,67 @@ def test_run_manifest_is_hash_locked_and_contains_no_prompt_or_gold_payload():
     assert "gold_patch" not in manifest
     manifest["budget"]["max_steps"] = 9
     assert not validate_run_manifest(manifest)
+
+
+@pytest.mark.parametrize(
+    ("container", "field"),
+    [
+        (None, "prompt"),
+        (None, "api_key"),
+        ("dataset", "hidden_tests"),
+        ("gold_source", "gold_patch"),
+    ],
+)
+def test_run_manifest_rejects_sensitive_or_unknown_fields_even_with_valid_digest(
+    container, field
+):
+    manifest = build_run_manifest(
+        project="CodePilot",
+        git_sha="a" * 40,
+        dataset="public-fixture-v1",
+        dataset_sha256="b" * 64,
+        split="test",
+        model="scripted-fixture",
+        prompt_sha256="c" * 64,
+        tool_schema_sha256="d" * 64,
+        runtime_digest="sha256:" + "e" * 64,
+        max_steps=8,
+        max_tokens=20_000,
+        scorer_sha256="f" * 64,
+        gold_source="isolated-test-oracle",
+        gold_sha256="1" * 64,
+        cost_usd=None,
+    )
+    target = manifest if container is None else manifest[container]
+    target[field] = "PRIVATE_SENTINEL"
+    payload = {key: value for key, value in manifest.items() if key != "manifest_sha256"}
+    manifest["manifest_sha256"] = hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+
+    assert not validate_run_manifest(manifest)
+
+
+@pytest.mark.parametrize("cost", [True, -0.01, float("inf"), float("nan")])
+def test_run_manifest_rejects_invalid_cost_values(cost):
+    with pytest.raises(ValueError, match="cost_usd"):
+        build_run_manifest(
+            project="CodePilot",
+            git_sha="a" * 40,
+            dataset="public-fixture-v1",
+            dataset_sha256="b" * 64,
+            split="test",
+            model="scripted-fixture",
+            prompt_sha256="c" * 64,
+            tool_schema_sha256="d" * 64,
+            runtime_digest="sha256:" + "e" * 64,
+            max_steps=8,
+            max_tokens=20_000,
+            scorer_sha256="f" * 64,
+            gold_source="isolated-test-oracle",
+            gold_sha256="1" * 64,
+            cost_usd=cost,
+        )
 
 
 def test_run_manifest_rejects_gold_source_aliasing_dataset():
