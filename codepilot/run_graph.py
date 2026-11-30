@@ -487,7 +487,7 @@ def start_durable_run(
         graph = _build_graph(
             database=database, manager=manager, agent_factory=agent_factory, tracer=tracer
         ).compile(checkpointer=saver)
-        return graph.invoke(
+        state = graph.invoke(
             {
                 "task": task.model_dump(mode="json"),
                 "run_id": run_id,
@@ -499,6 +499,18 @@ def start_durable_run(
             },
             config=config,
         )
+        if state.get("__interrupt__"):
+            window = _load_approval_window(database, run_id)
+            trace_event = getattr(tracer, "event", None)
+            if window is not None and trace_event is not None:
+                trace_event(
+                    "writeback_approval_pending",
+                    0,
+                    span_id=window["approval_span_id"],
+                    parent_span_id=window["parent_span_id"],
+                    outcome="waiting",
+                )
+        return state
 
 
 def resume_durable_run(

@@ -12,10 +12,39 @@ from threading import Barrier
 from types import SimpleNamespace
 
 from codepilot import run_graph
+from codepilot import tracing
 from codepilot.cli import _print_pending_approval
 from codepilot.schemas import RunResult, Task, ToolCall, ToolResult
 from codepilot.tracing import TraceLogger
 from codepilot.workspace import Workspace, WorkspaceManager
+
+
+class FakeOtelSpan:
+    def __init__(self, name, context, attributes):
+        self.name = name
+        self.context = context
+        self.attributes = dict(attributes or {})
+        self.ended = False
+        self.status = None
+
+    def set_attribute(self, key, value):
+        self.attributes[key] = value
+
+    def set_status(self, status):
+        self.status = status
+
+    def end(self):
+        self.ended = True
+
+
+class FakeOtelTracer:
+    def __init__(self):
+        self.spans = []
+
+    def start_span(self, name, *, context=None, attributes=None):
+        span = FakeOtelSpan(name, context, attributes)
+        self.spans.append(span)
+        return span
 
 
 def test_writeback_claim_is_atomic_across_concurrent_approvals(tmp_path):
@@ -322,7 +351,10 @@ def test_valid_approval_revalidates_then_applies_once(tmp_path, monkeypatch):
     )
     workspace.path.mkdir()
     manager = FakeWorkspaceManager()
-    trace = TraceLogger(tmp_path / "trace.jsonl", run_id)
+    monkeypatch.setattr(tracing.otel_trace, "set_span_in_context", lambda span: span)
+    otel = FakeOtelTracer()
+    trace = TraceLogger(tmp_path / "trace.jsonl", run_id, otel_tracer=otel)
+    trace.event("run_started", 0)
     pending = run_graph.start_durable_run(
         database=state_db,
         manager=manager,
@@ -335,6 +367,20 @@ def test_valid_approval_revalidates_then_applies_once(tmp_path, monkeypatch):
         tracer=trace,
     )
     assert "__interrupt__" in pending
+    approval_span = next(
+        span for span in otel.spans if span.name == "codepilot.writeback.approval"
+    )
+    assert approval_span.ended
+    assert approval_span.attributes["codepilot.outcome"] == "waiting"
+    assert approval_span.attributes["codepilot.run_id"] == run_id
+    assert approval_span.attributes["codepilot.trace_id"] == run_id
+    pending_event = next(
+        event for event in map(json.loads, (tmp_path / "trace.jsonl").read_text().splitlines())
+        if event["event"] == "writeback_approval_pending"
+    )
+    assert pending_event["outcome"] == "waiting"
+    assert pending_event["run_id"] == run_id
+    assert pending_event["trace_id"] == run_id
 
     completed = run_graph.resume_durable_run(
         database=state_db,

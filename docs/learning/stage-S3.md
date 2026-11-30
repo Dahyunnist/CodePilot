@@ -33,6 +33,14 @@
 - NN 验证：`python -m pytest tests/test_run_graph.py -q`，**6 passed**。
 - 该结果只验证已提交 SQLite 审批暂停点的进程重启恢复；未模拟进程在任意 graph node 执行中崩溃，也未验证跨机器或多实例生产部署。
 
+## OTel 审批等待与 Token 估算审计（2026-11-30）
+
+- 对照 span 链：现有合成测试分别覆盖 run→model→tool→approval→apply、apply_patch 子 span、失败状态和重启后的审批决策链接；没有一条集成测试运行真实 Docker。Docker 镜像执行与生产 exporter 本轮未验证，也未启动 Docker。
+- 审计发现：durable graph 在审批节点暂停时，`writeback_approval_requested` span 没有结束事件。真实 OTel exporter 因此可能一直不导出审批请求 span。新增 `writeback_approval_pending` 生命周期事件，在启动 run 返回 interrupt 后关闭审批 span，并保留 `run_id`、`trace_id` 与等待结果。
+- 新增集成断言验证 SQLite graph 返回审批中断时 OTel span 已结束，身份字段正确，JSONL 事件记录 `outcome=waiting`。
+- 审计还发现 `estimated_input_tokens` 虽在 OTel 安全字段白名单中，却被通用脱敏器识别成敏感 token 并替换为 `[REDACTED]`。现把该数值字段纳入安全 token 字段；测试确认估算值和上界导出，错误类型/失败类别可用，密钥和私有内容仍不导出。
+- NN 验证：`python -m pytest tests/test_tracing.py tests/test_run_graph.py -q`，**31 passed**。测试使用本地 OTel 替身；未调用模型、Docker 或外部 exporter。
+
 ## Windows 链接权限与路径负例（2026-11-30）
 
 - 本机拒绝创建符号链接和 junction，旧越界读/写测试因此跳过。现回退到临时目录及 `Path.resolve` 替身，确定性模拟链接目标落在仓库外的情况。

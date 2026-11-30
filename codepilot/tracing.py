@@ -20,6 +20,7 @@ from codepilot.security import redact_sensitive_text
 _SAFE_TOKEN_FIELDS = frozenset({
     "tokens", "total_tokens", "inputtokens", "cachedinputtokens",
     "outputtokens", "inputtokenupperbound", "maxcompletiontokens",
+    "estimatedinputtokens",
     "remainingtokens", "protectedfuturetokens", "reservedpatchtokens",
     "reservedtesttokens", "reservedfinaltokens",
 })
@@ -238,6 +239,10 @@ class TraceLogger:
             close_span = self._otel_spans.pop(span_id, None)
         elif event == "writeback_approval_decided":
             close_span = self._otel_spans.pop("writeback_approval", None)
+        elif event == "writeback_approval_pending":
+            close_span = self._otel_spans.pop(span_id, None)
+            if self._otel_spans.get("writeback_approval") is close_span:
+                self._otel_spans.pop("writeback_approval", None)
         elif event == "writeback_finished":
             close_span = self._otel_spans.pop("writeback_apply", None)
         elif event == "verification_finished":

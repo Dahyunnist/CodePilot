@@ -340,6 +340,8 @@ def test_opentelemetry_spans_do_not_export_secrets_or_patch_text(tmp_path):
     trace.event("model_budget_reserved", 1, span_id="model-1", max_completion_tokens=512)
     trace.event(
         "model_failed", 1, span_id="model-1",
+        error_type="ModelClientError",
+        failure_type="model",
         error="api_key=sk-1234567890abcdef; patch=private source",
     )
     trace.event("run_finished", 1, status="failed", tokens=0)
@@ -348,6 +350,8 @@ def test_opentelemetry_spans_do_not_export_secrets_or_patch_text(tmp_path):
     assert spans["codepilot.run"].ended
     assert spans["codepilot.run"].attributes["codepilot.status"] == "failed"
     assert spans["codepilot.model.call"].ended
+    assert spans["codepilot.model.call"].attributes["codepilot.error_type"] == "ModelClientError"
+    assert spans["codepilot.model.call"].attributes["codepilot.failure_type"] == "model"
     assert all("sk-1234567890abcdef" not in repr(span.attributes) for span in otel.spans)
     assert all("private source" not in repr(span.attributes) for span in otel.spans)
 
@@ -374,6 +378,8 @@ def test_trace_omits_task_and_commands_and_otel_uses_safe_attribute_allowlist(tm
         task=private_values[0],
         command=private_values[1],
         status="running",
+        estimated_input_tokens=128,
+        input_token_upper_bound=140,
         max_completion_tokens=512,
     )
 
@@ -383,12 +389,16 @@ def test_trace_omits_task_and_commands_and_otel_uses_safe_attribute_allowlist(tm
     assert events[0]["task"] == events[0]["instruction"] == "[OMITTED]"
     assert events[0]["command"] == events[0]["test_command"] == "[OMITTED]"
     assert events[1]["task"] == events[1]["command"] == "[OMITTED]"
+    assert events[1]["estimated_input_tokens"] == 128
+    assert events[1]["input_token_upper_bound"] == 140
 
     model_span = next(
         span for span in otel.spans if span.name == "codepilot.model.call"
     )
     assert model_span.attributes["status"] == "running"
     assert model_span.attributes["max_completion_tokens"] == 512
+    assert model_span.attributes["estimated_input_tokens"] == 128
+    assert model_span.attributes["input_token_upper_bound"] == 140
     assert not any(
         "task" in key or "command" in key for key in model_span.attributes
     )
