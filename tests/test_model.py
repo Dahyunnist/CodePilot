@@ -237,6 +237,21 @@ def test_model_errors_redact_deepseek_style_key() -> None:
     assert "[redacted]" in str(error.value)
 
 
+@pytest.mark.parametrize(("status", "retryable"), [(429, True), (503, True), (422, False)])
+def test_model_error_marks_only_transient_status_retryable(status, retryable) -> None:
+    error = RuntimeError("synthetic provider failure")
+    error.status_code = status
+    client = ModelClient(
+        model_config(),
+        sdk_client=fake_sdk(FakeCompletions(error=error)),
+    )
+
+    with pytest.raises(ModelClientError) as caught:
+        client.complete([ChatMessage(role="user", content="synthetic request")])
+
+    assert caught.value.retryable is retryable
+
+
 def test_input_token_upper_bound_refuses_request_before_network() -> None:
     completions = FakeCompletions()
     client = ModelClient(

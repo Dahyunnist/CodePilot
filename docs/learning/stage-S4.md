@@ -46,7 +46,7 @@ CP-2 既有 H2 strict **0/4**、H3 配对无效属于旧评测报告结论，不
 
 ## Run manifest 与 Trace 字段审计（2026-11-30）
 
-候选分支无 run manifest 生成器或历史运行 manifest。`codepilot/report.py` 是人类可读结果报告，不含完整可重放锁。逐项状态：
+候选分支此前无 run manifest 生成器或历史运行 manifest；本轮新增 `evals/manifest.py`，仍未接入 CLI。`codepilot/report.py` 是人类可读结果报告，不含完整可重放锁。逐项状态：
 
 | 字段 | 候选证据 | 状态 |
 |---|---|---|
@@ -63,7 +63,9 @@ Trace 字段/事件核验：
 
 - 每条 JSONL 事件由 `TraceLogger` 注入 UTC 时间、`run_id`、`trace_id`、`span_id`、`parent_span_id` 和 step；伪造字段不能覆盖运行身份。模型/工具/验证 span 有测试覆盖。
 - `timeout`、`budget_exceeded`、`unsafe_action_blocked`、`checkpoint_resume`、`approval_expired` 有实际发射路径。定向集成测试验证 timeout、budget、unsafe、resume 与审批生命周期。
-- `retry`、`cancel` 目前只在 `StandardTraceEvent` 中登记，搜索不到调用点。SDK `max_retries=0`，所以模型自动重试被禁用；Agent 没有取消 API。现有测试只验证事件名合同，不声称实际重试/取消已发生，也不伪造 JSONL 事件。
+- Agent 现支持 `threading.Event` 取消入口：模型请求前、请求返回后和每次工具调用前检查。取消写 `cancel` JSONL 事件并结束为 `cancelled`；预先取消时不调用模型或修复工具。
+- `Agent(max_model_retries=0)` 默认不重试；显式设置 1–2 次时，仅重试标记为瞬时错误的 `ModelClientError`（408/409/429/5xx/连接超时）。每次重试实际写 `retry` JSONL 事件。SDK 内置重试仍为 0；硬 Token 预算存在时，为失败请求按输入上界加输出上限扣除预留，预留不足则不重试。
+- 测试使用脚本模型和假 SDK：验证取消事件/阻断、默认禁止重试、显式瞬时错误重试、429/503 可重试及 422 不可重试。没有真实模型请求。重试没有 CLI 开关，需由调用方显式配置 `Agent`；run manifest 目前也未接入 CLI 自动生成。
 - Trace/OTel 故意不记录 prompt、任务描述、工具参数、命令正文、补丁正文或 gold 内容。成本、数据集与 prompt/tool schema 的稳定版本哈希应由未来评测 manifest 保存，并继续排除秘密值和正文。
 
-新增仅供评测的最小 manifest 构造/校验函数；不接入 CLI，因此不会生成虚假的历史 run 记录。测试覆盖拒答、审批等待、缺 hidden 证据、oracle/mock 隔离、报告不泄漏 prompt/gold/key、manifest 完整性与改写检测。`retry`/`cancel` 只测事件名/身份合同，实际运行路径仍明确未实现。未调用模型。验证：`python -m pytest tests/test_eval_scoring.py tests/test_tracing.py tests/test_run_graph.py tests/test_skill_ablation.py -q`，**36 passed**。
+新增仅供评测的最小 manifest 构造/校验函数；不接入 CLI，因此不会生成虚假的历史 run 记录。测试覆盖拒答、审批等待、缺 hidden 证据、oracle/mock 隔离、报告不泄漏 prompt/gold/key、manifest 完整性与改写检测。相关套件：`python -m pytest tests/test_agent.py tests/test_model.py tests/test_eval_scoring.py tests/test_tracing.py tests/test_run_graph.py tests/test_skill_ablation.py -q`，**116 passed**。覆盖预先取消、模型返回时取消、已返回工具调用不执行、默认关闭重试、显式瞬时重试及非瞬时错误不重试。未调用模型或 Docker。

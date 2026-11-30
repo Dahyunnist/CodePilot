@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 from types import SimpleNamespace
 
@@ -105,6 +106,115 @@ def task(tmp_path, max_steps: int = 5) -> Task:
         test_command=["python", "-m", "pytest"],
         max_steps=max_steps,
     )
+
+
+def test_pre_cancelled_run_emits_cancel_without_model_or_repair_tool_calls(tmp_path):
+    model = ScriptedModel([ModelReply(text="must not be called")])
+    tracer_path = tmp_path / "cancel.jsonl"
+    cancel_event = threading.Event()
+    cancel_event.set()
+
+    result = Agent(model, StubTools(), tracer=TraceLogger(tracer_path, "cancel-run")).run(
+        task(tmp_path), cancel_event=cancel_event
+    )
+
+    assert result.status == "cancelled"
+    assert result.failure_type == "cancelled"
+    assert model.requests == []
+    events = [json.loads(line) for line in tracer_path.read_text(encoding="utf-8").splitlines()]
+    cancel = next(event for event in events if event["event"] == "cancel")
+    assert cancel["run_id"] == "cancel-run"
+    assert cancel["status"] == "cancelled"
+    assert "model_budget_reserved" not in {event["event"] for event in events}
+
+
+def test_cancel_during_model_call_blocks_returned_tool_calls(tmp_path):
+    cancel_event = threading.Event()
+
+    class CancelDuringCall:
+        def complete(self, messages, tools=(), *, max_completion_tokens=None):
+            cancel_event.set()
+            return ModelReply(
+                tool_calls=[ToolCall(id="cancelled-test", name="run_tests", arguments={})]
+            )
+
+    class CountingTools(StubTools):
+        def __init__(self):
+            self.test_calls = 0
+
+        def execute(self, call):
+            if call.name == "run_tests":
+                self.test_calls += 1
+            return super().execute(call)
+
+    tools = CountingTools()
+    trace_path = tmp_path / "cancel-during-call.jsonl"
+    result = Agent(
+        CancelDuringCall(), tools, tracer=TraceLogger(trace_path, "cancel-flight")
+    ).run(task(tmp_path), cancel_event=cancel_event)
+
+    assert result.status == "cancelled"
+    assert tools.test_calls == 0
+    events = [json.loads(line) for line in trace_path.read_text(encoding="utf-8").splitlines()]
+    cancel = next(event for event in events if event["event"] == "cancel")
+    assert cancel["reason"] == "requested_during_model_call"
+    assert "tool_started" not in {event["event"] for event in events}
+
+
+def test_configured_transient_model_retry_emits_jsonl_and_respects_unlimited_budget(tmp_path):
+    class TransientThenSuccess:
+        def __init__(self):
+            self.calls = 0
+
+        def complete(self, messages, tools=(), *, max_completion_tokens=None):
+            self.calls += 1
+            if self.calls == 1:
+                raise ModelClientError("temporary server error", retryable=True)
+            if self.calls == 2:
+                return ModelReply(
+                    tool_calls=[ToolCall(id="retry-test", name="run_tests", arguments={})]
+                )
+            return ModelReply(text="测试通过，完成。")
+
+    current_task = task(tmp_path)
+    current_task.max_total_tokens = None
+    model = TransientThenSuccess()
+    trace_path = tmp_path / "retry.jsonl"
+    result = Agent(
+        model,
+        StubTools(),
+        tracer=TraceLogger(trace_path, "retry-run"),
+        max_model_retries=1,
+    ).run(current_task)
+
+    assert result.status == "success"
+    assert model.calls == 3
+    events = [json.loads(line) for line in trace_path.read_text(encoding="utf-8").splitlines()]
+    retries = [event for event in events if event["event"] == "retry"]
+    assert len(retries) == 1
+    assert retries[0]["attempt"] == 1
+    assert retries[0]["run_id"] == "retry-run"
+
+
+def test_retryable_error_does_not_retry_without_opt_in(tmp_path):
+    class AlwaysTransient:
+        def __init__(self):
+            self.calls = 0
+
+        def complete(self, messages, tools=(), *, max_completion_tokens=None):
+            self.calls += 1
+            raise ModelClientError("temporary server error", retryable=True)
+
+    model = AlwaysTransient()
+    trace_path = tmp_path / "no-retry.jsonl"
+    result = Agent(model, StubTools(), tracer=TraceLogger(trace_path, "no-retry-run")).run(
+        task(tmp_path)
+    )
+
+    assert result.status == "failed"
+    assert model.calls == 1
+    events = [json.loads(line) for line in trace_path.read_text(encoding="utf-8").splitlines()]
+    assert "retry" not in {event["event"] for event in events}
 
 
 def test_loop_returns_observations_to_model(tmp_path) -> None:

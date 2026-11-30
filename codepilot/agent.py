@@ -8,6 +8,7 @@ import json
 import math
 import os
 import hashlib
+import threading
 from pathlib import Path
 from typing import Any, Callable, Protocol, Sequence
 
@@ -84,13 +85,17 @@ class Agent:
         tracer: TraceLike | None = None,
         run_id: str | None = None,
         context_selection_enabled: bool = True,
+        max_model_retries: int = 0,
     ) -> None:
+        if not 0 <= max_model_retries <= 2:
+            raise ValueError("max_model_retries must be between 0 and 2")
         self.model = model
         self.tools = tools
         self.approval = approval
         self.tracer = tracer
         self.run_id = run_id or uuid.uuid4().hex
         self.context_selection_enabled = context_selection_enabled
+        self.max_model_retries = max_model_retries
 
     _EXPLORATION_TOOLS = frozenset(
         {
@@ -123,6 +128,7 @@ class Agent:
         *,
         progress_callback: Callable[[dict[str, Any]], None] | None = None,
         resume_data: dict[str, Any] | None = None,
+        cancel_event: threading.Event | None = None,
     ) -> RunResult:
         """Run until the model finishes, errors, or exhausts max_steps."""
         started = time.perf_counter()
@@ -215,6 +221,17 @@ class Agent:
         self._trace("run_started", 0, task_id=task.task_id)
 
         while state.step_count < task.max_steps or state.pending_model_reply is not None:
+            if cancel_event is not None and cancel_event.is_set():
+                state.transition("cancelled")
+                self._trace("cancel", state.step_count, reason="requested", status="cancelled")
+                return self._finish(
+                    state,
+                    tool_results,
+                    last_test,
+                    started,
+                    error="run cancelled by caller",
+                    failure_type="cancelled",
+                )
             exploration_streak = state.attempts.get("__exploration_streak", 0)
             repair_focus = exploration_streak >= self._EXPLORATION_FOCUS_AFTER
             if (
@@ -392,33 +409,69 @@ class Agent:
                     ),
                     span_id=model_span_id,
                 )
-                try:
-                    reply = self.model.complete(
-                        state.messages,
-                        available_tools,
-                        max_completion_tokens=output_limit,
-                    )
-                except ModelClientError as exc:
+                retry_count = 0
+                failed_attempt_reserve = input_reserve + output_limit
+                while True:
+                    try:
+                        reply = self.model.complete(
+                            state.messages,
+                            available_tools,
+                            max_completion_tokens=output_limit,
+                        )
+                        break
+                    except ModelClientError as exc:
+                        can_retry = exc.retryable and retry_count < self.max_model_retries
+                        if can_retry and remaining is not None:
+                            required = (retry_count + 2) * failed_attempt_reserve + future_reserve
+                            can_retry = remaining >= required
+                        if can_retry:
+                            retry_count += 1
+                            if task.max_total_tokens is not None:
+                                state.tokens += failed_attempt_reserve
+                                remaining -= failed_attempt_reserve
+                            self._trace(
+                                "retry",
+                                state.step_count,
+                                attempt=retry_count,
+                                max_retries=self.max_model_retries,
+                                reason="transient_model_error",
+                                span_id=model_span_id,
+                            )
+                            continue
+                        self._trace(
+                            "model_failed",
+                            state.step_count,
+                            span_id=model_span_id,
+                            error=str(exc),
+                        )
+                        state.model_request_in_flight = False
+                        self._save_progress(state, tool_results, last_test)
+                        state.transition("failed")
+                        return self._finish(
+                            state,
+                            tool_results,
+                            last_test,
+                            started,
+                            error=str(exc),
+                            failure_type="model",
+                        )
+
+                state.model_request_in_flight = False
+                state.tokens += reply.input_tokens + reply.output_tokens
+                if cancel_event is not None and cancel_event.is_set():
                     self._trace(
-                        "model_failed",
-                        state.step_count,
-                        span_id=model_span_id,
-                        error=str(exc),
+                        "cancel", state.step_count, reason="requested_during_model_call",
+                        status="cancelled", span_id=model_span_id,
                     )
-                    state.model_request_in_flight = False
-                    self._save_progress(state, tool_results, last_test)
-                    state.transition("failed")
+                    state.transition("cancelled")
                     return self._finish(
                         state,
                         tool_results,
                         last_test,
                         started,
-                        error=str(exc),
-                        failure_type="model",
+                        error="run cancelled by caller",
+                        failure_type="cancelled",
                     )
-
-                state.model_request_in_flight = False
-                state.tokens += reply.input_tokens + reply.output_tokens
                 if reply.tool_calls and all(
                     call.name in self._EXPLORATION_TOOLS for call in reply.tool_calls
                 ):
@@ -532,6 +585,20 @@ class Agent:
                 self._save_progress(state, tool_results, last_test)
             else:
                 for call_index in range(state.pending_tool_index, len(reply.tool_calls)):
+                    if cancel_event is not None and cancel_event.is_set():
+                        self._trace(
+                            "cancel", state.step_count, reason="requested_before_tool",
+                            status="cancelled",
+                        )
+                        state.transition("cancelled")
+                        return self._finish(
+                            state,
+                            tool_results,
+                            last_test,
+                            started,
+                            error="run cancelled by caller",
+                            failure_type="cancelled",
+                        )
                     call = reply.tool_calls[call_index]
                     test_attempts = sum(
                         state.attempts.get(name, 0)

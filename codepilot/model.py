@@ -14,6 +14,10 @@ from codepilot.schemas import ChatMessage, ModelReply, ToolCall, ToolSpec
 class ModelClientError(RuntimeError):
     """Raised when a model request cannot be completed."""
 
+    def __init__(self, message: str, *, retryable: bool = False) -> None:
+        super().__init__(message)
+        self.retryable = retryable
+
 
 class ModelResponseError(ModelClientError):
     """Raised when a model response violates the expected contract."""
@@ -92,9 +96,15 @@ class ModelClient:
             message = re.sub(r"sk-[A-Za-z0-9_-]{8,}", "[redacted]", message)
             status = getattr(exc, "status_code", None)
             status_text = f", HTTP {status}" if status is not None else ""
+            retryable = (
+                status in {408, 409, 429}
+                or (isinstance(status, int) and status >= 500)
+                or isinstance(exc, (TimeoutError, ConnectionError))
+                or type(exc).__name__ in {"APITimeoutError", "APIConnectionError"}
+            )
             raise ModelClientError(
                 f"model request failed ({type(exc).__name__}{status_text}): "
-                f"{message[:500]}"
+                f"{message[:500]}", retryable=retryable
             ) from exc
 
         if not completion.choices:
