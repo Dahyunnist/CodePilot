@@ -43,3 +43,27 @@ CP-2 既有 H2 strict **0/4**、H3 配对无效属于旧评测报告结论，不
 ## 未完成边界
 
 完整任务内容/来源哈希的重建、实时运行 manifest、至少一个真实模型结果、多次重复以估计波动、SWE-bench 复现仍未完成。CP-4 当前只完成离线评分契约，不代表 S4 全部验收。
+
+## Run manifest 与 Trace 字段审计（2026-11-30）
+
+候选分支无 run manifest 生成器或历史运行 manifest。`codepilot/report.py` 是人类可读结果报告，不含完整可重放锁。逐项状态：
+
+| 字段 | 候选证据 | 状态 |
+|---|---|---|
+| project / git SHA | 无每次运行 manifest | 缺失 |
+| dataset / dataset hash / split | 技能 smoke fixture 有 fixture SHA；无通用任务集/split 锁 | 部分 |
+| model | 配置在运行时读取；未写入审计 manifest | 缺失 |
+| prompt / tool schema | Trace 有字段脱敏；无 prompt/schema 版本哈希 | 缺失 |
+| runtime / budget | Trace 可记 Token 预留和运行模式；无完整环境与预算快照 | 部分 |
+| scorer | 新增 `evals/scoring.py`，但尚无 scorer SHA 注入 run record | 部分 |
+| gold 来源 | 不进入安全 Trace；无隔离评测 manifest 的 gold provenance 字段 | 缺失 |
+| cost | Trace 记录 Token 用量，不计算/锁定账单费用 | 缺失 |
+
+Trace 字段/事件核验：
+
+- 每条 JSONL 事件由 `TraceLogger` 注入 UTC 时间、`run_id`、`trace_id`、`span_id`、`parent_span_id` 和 step；伪造字段不能覆盖运行身份。模型/工具/验证 span 有测试覆盖。
+- `timeout`、`budget_exceeded`、`unsafe_action_blocked`、`checkpoint_resume`、`approval_expired` 有实际发射路径。定向集成测试验证 timeout、budget、unsafe、resume 与审批生命周期。
+- `retry`、`cancel` 目前只在 `StandardTraceEvent` 中登记，搜索不到调用点。SDK `max_retries=0`，所以模型自动重试被禁用；Agent 没有取消 API，不能伪造事件。
+- Trace/OTel 故意不记录 prompt、任务描述、工具参数、命令正文、补丁正文或 gold 内容。成本、数据集与 prompt/tool schema 的稳定版本哈希应由未来评测 manifest 保存，并继续排除秘密值和正文。
+
+未新增共享 manifest 框架：当前候选没有通用真实模型评测入口，先记录精确字段缺口，避免生成无法由实际 run 可靠填充的空壳记录。未调用模型。验证：`python -m pytest tests/test_tracing.py tests/test_run_graph.py -q`，**28 passed**。
