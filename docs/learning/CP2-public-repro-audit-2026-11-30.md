@@ -53,3 +53,7 @@ python -m evals.public_cases.prepare_swebench_lite --dataset <本地原始数据
 2026-11-30 对上述五个 image tag 只执行本机 `docker image inspect`，五个都未找到。未下载、未启动容器。完整 CP-2 仍 **blocked**。
 
 `NN` 环境：`python -m pytest tests/test_cp2_materialization.py tests/test_cp2_repro_audit.py -q`。合成完整 fixture 通过；实际五题 manifest 稳定阻塞且五题均未跳过；数据集 revision、镜像缓存与镜像 digest mismatch 都有回归覆盖。验证命令输出 `model_calls=0`、`downloads=0`。真实 H2 仍 strict **0/4**；基准未通过。
+
+### 门禁缺陷修复（2026-11-30）
+
+复核发现：物化样本缺 `task_id` 或只含空白时，旧代码会生成 `sample[index]` 占位名；五题其他字段齐全时，清单可能错误变成 `ready`。新增合成回归先复现该误接受，再改为缺失/空白 ID 必须 `blocked`。另测 ID 去除首尾空白后仍重复也必须阻塞。NN 定向验证：`tests/test_cp2_materialization.py tests/test_cp2_repro_audit.py` **15 passed**。实际五题清单仍因五个镜像缺失而 blocked；未拉镜像、未调用模型。CP-2 真实验收状态不变。

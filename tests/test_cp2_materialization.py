@@ -115,3 +115,25 @@ def test_wrong_split_or_sample_count_blocks_entire_materialization():
     assert result["status"] == "blocked"
     assert "dataset_split:missing_or_unexpected" in result["blockers"]
     assert "sample_count:4; expected:5" in result["blockers"]
+
+
+def test_missing_or_blank_task_ids_block_materialization():
+    manifest = _manifest()
+    del manifest["samples"][0]["task_id"]
+    manifest["samples"][1]["task_id"] = "  "
+
+    result = validate_materialization(manifest)
+
+    assert result["status"] == "blocked"
+    assert "sample[0]:task_id:missing_or_invalid" in result["blockers"]
+    assert "sample[1]:task_id:missing_or_invalid" in result["blockers"]
+
+
+def test_duplicate_task_ids_block_materialization_after_whitespace_normalization():
+    manifest = _manifest()
+    manifest["samples"][1]["task_id"] = f" {manifest['samples'][0]['task_id']} "
+
+    result = validate_materialization(manifest)
+
+    assert result["status"] == "blocked"
+    assert "synthetic-0:duplicate_task_id" in result["blockers"]

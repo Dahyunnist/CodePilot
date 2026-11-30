@@ -65,8 +65,12 @@ def validate_materialization(manifest: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(sample, dict):
             blockers.append(f"sample[{index}]:not_an_object")
             continue
-        task_id = str(sample.get("task_id") or f"sample[{index}]")
+        raw_task_id = sample.get("task_id")
+        has_task_id = isinstance(raw_task_id, str) and bool(raw_task_id.strip())
+        task_id = raw_task_id.strip() if has_task_id else f"sample[{index}]"
         row_blockers: list[str] = []
+        if not has_task_id:
+            row_blockers.append("task_id:missing_or_invalid")
         if task_id in seen:
             row_blockers.append("duplicate_task_id")
         seen.add(task_id)
