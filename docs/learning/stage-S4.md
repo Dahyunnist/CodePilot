@@ -123,3 +123,10 @@ Manifest 明确 `paired_model_experiment=false`，真实模型样本数为 0，�
 ## 源仓回写回归（2026-11-30）
 
 新增 `tests/test_workspace.py::test_workspace_applies_patch_to_unchanged_source_once`，使用临时合成 Git 仓库和文件副本，验证 `WorkspaceManager.apply_changes()` 成功应用一次，并在源仓变化后拒绝重复写回。定向测试 **1 passed**。整个 `tests/test_workspace.py` 有 **4 passed、2 failed**；两项失败在 Windows Git `sh.exe` 启动时报 `NtCreateDirectoryObject ... 0xC0000022`，因此本环境未能验证 `WorkspaceManager.prepare()` 的克隆隔离。该失败不计作产品回归通过。
+
+## Windows CLI E2E 双环境复核（2026-12-01）
+
+- 当前受限 Codex Windows 进程执行 `python -m pytest tests/test_cli_e2e.py -q --basetemp E:\job\pytest-tmp-cp4-full`：**5 passed、7 failed**。失败均在 Git for Windows `sh.exe` 启动时出现 `NtCreateDirectoryObject ... 0xC0000022`，发生于 Agent 流程前；不能记成功，也没有证据指向产品安全检查缺陷。
+- 同一完整套件由主线程在提权 Windows 宿主复跑：**12 passed / 11.12s**。这证实测试在该宿主权限下通过，不抹去受限执行环境的阻断，也不等同于普通权限 Windows 用户环境通过。
+- 独立 scripted Skill 契约测试在受限环境：**1 passed、11 deselected**。它 stub 了 `WorkspaceManager.prepare`，不覆盖真实 clone 隔离与完整写回。
+- 已检查仓库内评测路径和文件名：未发现 CP-1..CP-4 所称“12 个 deterministic fixture”冻结清单或预算 ledger。当前可见 Skill manifest 只有 2 个 scripted 案例，且明确 `remote_model_calls=0`、`container_runs=0`。没有合格冻结集、账本余额或费用上限证据，故 12 fixture 预检与真实模型基线均为 **blocked**；本轮未调用模型、未读取账单 CSV/API key。
