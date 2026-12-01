@@ -130,3 +130,9 @@ Manifest 明确 `paired_model_experiment=false`，真实模型样本数为 0，�
 - 同一完整套件由主线程在提权 Windows 宿主复跑：**12 passed / 11.12s**。这证实测试在该宿主权限下通过，不抹去受限执行环境的阻断，也不等同于普通权限 Windows 用户环境通过。
 - 独立 scripted Skill 契约测试在受限环境：**1 passed、11 deselected**。它 stub 了 `WorkspaceManager.prepare`，不覆盖真实 clone 隔离与完整写回。
 - 已检查仓库内评测路径和文件名：未发现 CP-1..CP-4 所称“12 个 deterministic fixture”冻结清单或预算 ledger。当前可见 Skill manifest 只有 2 个 scripted 案例，且明确 `remote_model_calls=0`、`container_runs=0`。没有合格冻结集、账本余额或费用上限证据，故 12 fixture 预检与真实模型基线均为 **blocked**；本轮未调用模型、未读取账单 CSV/API key。
+
+## CP12 live fixture fail-closed 预检（2026-12-01）
+
+新增 `evals/live_fixture_preflight.py`：验证 manifest 哈希、精确 12 项、fixture ID 唯一、路径不越界、输入文件与来源 SHA 匹配，并检查 ledger contract 是否存在。即使 fixture 齐全，未授权账本余额也会保持 blocked；输出固定 `model_calls=0`、`ledger_values_read=false`。CLI 可用 `python -m evals.live_fixture_preflight --manifest <冻结清单> --fixture-root <fixture目录> --ledger-contract <账本合同>` 运行。
+
+合成回归 `python -m pytest tests/test_live_fixture_preflight.py -q -p no:cacheprovider`：**3 passed**。覆盖合成 12 项、缺失物料、重复 ID、路径穿越和缺账本合同。仓库仍无真实 CP12 冻结清单/fixture/ledger；预检实现不代表 live baseline 已执行，状态仍 blocked。
