@@ -82,3 +82,7 @@ CP-4 固定 fixture 只验证 Skill 输入契约、工具白名单、预算和�
 CP-2 真实模型与 baseline 评测仍被项目级用量、余额和完整预算证据阻断。此候选不含 CP-2 隐藏测试或账单对象。
 
 架构与安全边界见[架构说明](docs/architecture.md)和[安全限制](docs/security-limitations.md)。阶段证据见[净发布候选摘要](docs/learning/release-cp3-cp4-summary-2026-11-16.md)。
+
+## CP12 合成 oracle 校准
+
+`evals/synthetic_cp12/` 冻结 12 道公开合成修复题。2026-12-01 校准结果为 12/12 基线测试失败、12/12 本地人工 oracle 修复通过，模型调用为 0。题目和 oracle 均公开，因此不是盲测，也不代表 CodePilot 或 live-model 成功率。真实 12-fixture 模型基线仍因当前预算无法核对而 blocked。

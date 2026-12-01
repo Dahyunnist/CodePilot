@@ -1,0 +1,114 @@
+{
+  "schema_version": 1,
+  "created_at_utc": "2026-12-01T02:43:48.113905+00:00",
+  "suite_id": "cp12-synthetic-oracle-calibration-v1",
+  "status": "passed",
+  "evaluation_type": "synthetic_public_oracle_calibration_not_agent_evaluation",
+  "synthetic_only": true,
+  "blind": false,
+  "fixture_count": 12,
+  "baseline_red": 12,
+  "manual_oracle_green": 12,
+  "model_calls": 0,
+  "agent_success_rate": null,
+  "live_model_metrics": null,
+  "cases": [
+    {
+      "fixture_id": "synthetic-01-comment-line",
+      "category": "parser-boundary",
+      "baseline_expected_failure": true,
+      "baseline_exit_code": 1,
+      "manual_oracle_expected_pass": true,
+      "manual_oracle_exit_code": 0
+    },
+    {
+      "fixture_id": "synthetic-02-inclusive-limit",
+      "category": "boundary-condition",
+      "baseline_expected_failure": true,
+      "baseline_exit_code": 1,
+      "manual_oracle_expected_pass": true,
+      "manual_oracle_exit_code": 0
+    },
+    {
+      "fixture_id": "synthetic-03-empty-average",
+      "category": "empty-input",
+      "baseline_expected_failure": true,
+      "baseline_exit_code": 1,
+      "manual_oracle_expected_pass": true,
+      "manual_oracle_exit_code": 0
+    },
+    {
+      "fixture_id": "synthetic-04-unhashable-dedupe",
+      "category": "type-edge",
+      "baseline_expected_failure": true,
+      "baseline_exit_code": 1,
+      "manual_oracle_expected_pass": true,
+      "manual_oracle_exit_code": 0
+    },
+    {
+      "fixture_id": "synthetic-05-case-insensitive",
+      "category": "normalization",
+      "baseline_expected_failure": true,
+      "baseline_exit_code": 1,
+      "manual_oracle_expected_pass": true,
+      "manual_oracle_exit_code": 0
+    },
+    {
+      "fixture_id": "synthetic-06-missing-field",
+      "category": "missing-field",
+      "baseline_expected_failure": true,
+      "baseline_exit_code": 1,
+      "manual_oracle_expected_pass": true,
+      "manual_oracle_exit_code": 0
+    },
+    {
+      "fixture_id": "synthetic-07-negative-page",
+      "category": "pagination",
+      "baseline_expected_failure": true,
+      "baseline_exit_code": 1,
+      "manual_oracle_expected_pass": true,
+      "manual_oracle_exit_code": 0
+    },
+    {
+      "fixture_id": "synthetic-08-retry-count",
+      "category": "retry-semantics",
+      "baseline_expected_failure": true,
+      "baseline_exit_code": 1,
+      "manual_oracle_expected_pass": true,
+      "manual_oracle_exit_code": 0
+    },
+    {
+      "fixture_id": "synthetic-09-preserve-zero",
+      "category": "falsey-value",
+      "baseline_expected_failure": true,
+      "baseline_exit_code": 1,
+      "manual_oracle_expected_pass": true,
+      "manual_oracle_exit_code": 0
+    },
+    {
+      "fixture_id": "synthetic-10-decimal-money",
+      "category": "numeric-precision",
+      "baseline_expected_failure": true,
+      "baseline_exit_code": 1,
+      "manual_oracle_expected_pass": true,
+      "manual_oracle_exit_code": 0
+    },
+    {
+      "fixture_id": "synthetic-11-inclusive-date-range",
+      "category": "date-boundary",
+      "baseline_expected_failure": true,
+      "baseline_exit_code": 1,
+      "manual_oracle_expected_pass": true,
+      "manual_oracle_exit_code": 0
+    },
+    {
+      "fixture_id": "synthetic-12-invalid-chunk-size",
+      "category": "input-validation",
+      "baseline_expected_failure": true,
+      "baseline_exit_code": 1,
+      "manual_oracle_expected_pass": true,
+      "manual_oracle_exit_code": 0
+    }
+  ],
+  "sample_boundary": "12 public synthetic fixtures; oracle source is local and manually authored; no generalization claim."
+}

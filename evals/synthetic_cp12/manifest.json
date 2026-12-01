@@ -1,0 +1,130 @@
+{
+  "schema_version": 1,
+  "suite_id": "cp12-synthetic-oracle-calibration-v1",
+  "synthetic_only": true,
+  "blind": false,
+  "oracle_source": "local_manual_gold_not_in_manifest",
+  "fixture_count": 12,
+  "fixtures": [
+    {
+      "fixture_id": "synthetic-01-comment-line",
+      "category": "parser-boundary",
+      "issue_path": "public_cases/synthetic-01-comment-line/issue.md",
+      "source_path": "public_cases/synthetic-01-comment-line/repo/solution.py",
+      "tests_path": "public_cases/synthetic-01-comment-line/tests/test_issue.py",
+      "issue_sha256": "7fadea071fb1bf982545b03042cc7b3cc7f9ce38d7df5fc7437ba7ae76ff361e",
+      "source_sha256": "7ab5f0e36c1e70e43db11a34e8bad7492f842d47794eb7d7cea3cce278ab260a",
+      "tests_sha256": "3dc39076c6fa14c8a8c72b919abf1dad4f8edb08d45bfbdc35e239fc8e3e5236"
+    },
+    {
+      "fixture_id": "synthetic-02-inclusive-limit",
+      "category": "boundary-condition",
+      "issue_path": "public_cases/synthetic-02-inclusive-limit/issue.md",
+      "source_path": "public_cases/synthetic-02-inclusive-limit/repo/solution.py",
+      "tests_path": "public_cases/synthetic-02-inclusive-limit/tests/test_issue.py",
+      "issue_sha256": "f54a1511949fe80330bf25cee787909056e28221595d03b07802122d57b75990",
+      "source_sha256": "e428fe0e2dd792fabbb6241253b79d5d8df14edfbee1c0877751a8874f107943",
+      "tests_sha256": "13b6acaa130065fa6067085eddffd928939ba3b0843bd6c84e809e4eb4b968e4"
+    },
+    {
+      "fixture_id": "synthetic-03-empty-average",
+      "category": "empty-input",
+      "issue_path": "public_cases/synthetic-03-empty-average/issue.md",
+      "source_path": "public_cases/synthetic-03-empty-average/repo/solution.py",
+      "tests_path": "public_cases/synthetic-03-empty-average/tests/test_issue.py",
+      "issue_sha256": "c3e5e9c3991cb16c7de1c9fb487332b7d5563465d11460455dd3f306b8931652",
+      "source_sha256": "487b1ab0923ae2da897e35367001324ac3207533dead1d8d37ce27eb969fd48f",
+      "tests_sha256": "cf4be064479196ee2fec0bfb90c6f01082ddb8346c7afb6e51304a7f74f6c726"
+    },
+    {
+      "fixture_id": "synthetic-04-unhashable-dedupe",
+      "category": "type-edge",
+      "issue_path": "public_cases/synthetic-04-unhashable-dedupe/issue.md",
+      "source_path": "public_cases/synthetic-04-unhashable-dedupe/repo/solution.py",
+      "tests_path": "public_cases/synthetic-04-unhashable-dedupe/tests/test_issue.py",
+      "issue_sha256": "15d251e9526eefebcbda3b6508b9dc2e61b3ad624296cb1c5467db7e09deaa96",
+      "source_sha256": "6e7d4433ebe41091d0514514f48c26c34631730a0e71e92c31f99bfee391f609",
+      "tests_sha256": "fb3ddec741646ce0e245abdb4e13cf62e77ed459fd1717953f67f8040fb7ef6d"
+    },
+    {
+      "fixture_id": "synthetic-05-case-insensitive",
+      "category": "normalization",
+      "issue_path": "public_cases/synthetic-05-case-insensitive/issue.md",
+      "source_path": "public_cases/synthetic-05-case-insensitive/repo/solution.py",
+      "tests_path": "public_cases/synthetic-05-case-insensitive/tests/test_issue.py",
+      "issue_sha256": "a180a81b3ff11ad17ca52066460b8043a2e986a818d3db988627c4215806c5f6",
+      "source_sha256": "ca9679c39942bf9a8feceda6e91840b8a1010c4ee1e8a972f17f30886dc30234",
+      "tests_sha256": "d862c5b810329766adf8c4746875bcf511cde46a79814f5705f6198bd6a2d8b2"
+    },
+    {
+      "fixture_id": "synthetic-06-missing-field",
+      "category": "missing-field",
+      "issue_path": "public_cases/synthetic-06-missing-field/issue.md",
+      "source_path": "public_cases/synthetic-06-missing-field/repo/solution.py",
+      "tests_path": "public_cases/synthetic-06-missing-field/tests/test_issue.py",
+      "issue_sha256": "862a02c6d306b79ea4cf377c08f964c051769f082d2bf37a2f309055497a7820",
+      "source_sha256": "71a1d2b952d938e9d78cd7d9b7a8b84c5ddafad0236e1e890a6436f90aa5076f",
+      "tests_sha256": "662665587dac24bbcbefec8c77092c38bfcbc966f5b947137f15f5a03ca6d85f"
+    },
+    {
+      "fixture_id": "synthetic-07-negative-page",
+      "category": "pagination",
+      "issue_path": "public_cases/synthetic-07-negative-page/issue.md",
+      "source_path": "public_cases/synthetic-07-negative-page/repo/solution.py",
+      "tests_path": "public_cases/synthetic-07-negative-page/tests/test_issue.py",
+      "issue_sha256": "a8891ea53058b04c0cec3239eb62e1ccd13c7848d4312768369b0022ff5cea74",
+      "source_sha256": "6bc83be74d3946e3647b7570e0097d92438e341ff8ae251844c3ddd3651d37e5",
+      "tests_sha256": "8e524f8a866093a4f4bb1e2042135328e696635b28aa3db37c97847daa25a61e"
+    },
+    {
+      "fixture_id": "synthetic-08-retry-count",
+      "category": "retry-semantics",
+      "issue_path": "public_cases/synthetic-08-retry-count/issue.md",
+      "source_path": "public_cases/synthetic-08-retry-count/repo/solution.py",
+      "tests_path": "public_cases/synthetic-08-retry-count/tests/test_issue.py",
+      "issue_sha256": "65f540e2f72400e246fc83feaad70ebd3d232048f6eb255c96b56043f1808597",
+      "source_sha256": "9e70f899398394e42b8ebf147d42fab30843b0f2e797a1c76d8306326bf53f62",
+      "tests_sha256": "e4b351c65a019454e5352cb63442e8db50d78816789c3187e76f98148493b28a"
+    },
+    {
+      "fixture_id": "synthetic-09-preserve-zero",
+      "category": "falsey-value",
+      "issue_path": "public_cases/synthetic-09-preserve-zero/issue.md",
+      "source_path": "public_cases/synthetic-09-preserve-zero/repo/solution.py",
+      "tests_path": "public_cases/synthetic-09-preserve-zero/tests/test_issue.py",
+      "issue_sha256": "b0c253157e4f115a2eefb3125d81a495651a2de4aab2a15b95ae19eb0d53b30e",
+      "source_sha256": "30f343ac6b1252a47f000723507e63221aa3c178cfa4b16091f0596014722d9a",
+      "tests_sha256": "63215b4d8c90944879ad76960dcde040126c4337b88f490014e87ddfb8438258"
+    },
+    {
+      "fixture_id": "synthetic-10-decimal-money",
+      "category": "numeric-precision",
+      "issue_path": "public_cases/synthetic-10-decimal-money/issue.md",
+      "source_path": "public_cases/synthetic-10-decimal-money/repo/solution.py",
+      "tests_path": "public_cases/synthetic-10-decimal-money/tests/test_issue.py",
+      "issue_sha256": "acd765ba85d538378886c4055e85fc488f3b27c2445985a8c385859b2a86e908",
+      "source_sha256": "b3915f414b67f8edef2ebd31e3f70a10fcf455e0c34cb139ce24cd4fa38e29b4",
+      "tests_sha256": "095b82c2e201d6a91374825ac4b57a5915e76546107a4f59cf67eb510f43cb91"
+    },
+    {
+      "fixture_id": "synthetic-11-inclusive-date-range",
+      "category": "date-boundary",
+      "issue_path": "public_cases/synthetic-11-inclusive-date-range/issue.md",
+      "source_path": "public_cases/synthetic-11-inclusive-date-range/repo/solution.py",
+      "tests_path": "public_cases/synthetic-11-inclusive-date-range/tests/test_issue.py",
+      "issue_sha256": "c3127ea4937c33ac0269b32ec075cc64f6c8ad85234df6b032aecbbb720e6d5f",
+      "source_sha256": "49d2acb3722fc2e511ef65810e0e713f9f91cacc5e6de366b0d91aeccf92c1e2",
+      "tests_sha256": "def7300b8d547240556e4c90551bae51aa0994356a44b59a4be2f8495973273c"
+    },
+    {
+      "fixture_id": "synthetic-12-invalid-chunk-size",
+      "category": "input-validation",
+      "issue_path": "public_cases/synthetic-12-invalid-chunk-size/issue.md",
+      "source_path": "public_cases/synthetic-12-invalid-chunk-size/repo/solution.py",
+      "tests_path": "public_cases/synthetic-12-invalid-chunk-size/tests/test_issue.py",
+      "issue_sha256": "6244556fa58d32b518fb3cf842f57ef26e90bc124640c09a0c754e7b0b75de94",
+      "source_sha256": "6870417b8611ada108db55a0ac17272a3dd0081f2d5ddcd1a571094e1218ed77",
+      "tests_sha256": "17c651c43e4b65e86097f7a04e93f8bbc370552603ae42ef9eef5daf64926ac7"
+    }
+  ]
+}

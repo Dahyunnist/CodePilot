@@ -136,3 +136,11 @@ Manifest 明确 `paired_model_experiment=false`，真实模型样本数为 0，�
 新增 `evals/live_fixture_preflight.py`：验证 manifest 哈希、精确 12 项、fixture ID 唯一、路径不越界、输入文件与来源 SHA 匹配，并检查 ledger contract 是否存在。即使 fixture 齐全，未授权账本余额也会保持 blocked；输出固定 `model_calls=0`、`ledger_values_read=false`。CLI 可用 `python -m evals.live_fixture_preflight --manifest <冻结清单> --fixture-root <fixture目录> --ledger-contract <账本合同>` 运行。
 
 合成回归 `python -m pytest tests/test_live_fixture_preflight.py -q -p no:cacheprovider`：**3 passed**。覆盖合成 12 项、缺失物料、重复 ID、路径穿越和缺账本合同。仓库仍无真实 CP12 冻结清单/fixture/ledger；预检实现不代表 live baseline 已执行，状态仍 blocked。
+
+## CP12 合成 oracle 校准（2026-12-01）
+
+新增 12 道公开、非盲合成缺陷夹具，覆盖 parser 边界、边界值、空输入、类型边缘、大小写归一、缺字段、分页、重试语义、falsey 值、十进制精度、日期边界和输入校验。每题先运行原始测试，再用本机人工 oracle 源码运行相同测试。
+
+复现：`python evals/synthetic_cp12/freeze_synthetic_cp12.py`；变更源清单后显式加 `--refresh`；再运行 `python scripts/run_cp12_scripted.py --output evals/synthetic_cp12/reference-run-2026-12-01.json`。真实结果：**12/12 基线失败、12/12 oracle 修复通过**；结构测试 **3 passed**。报告仅记录退出码与状态，不含 oracle 源码。Gold 留在 Git 忽略的本机目录 `evals/synthetic_cp12/private_gold/`。
+
+这是公开合成夹具的 oracle 校准，不运行 CodePilot，不是盲测，也不代表 live-model 成功率；模型调用为 **0**，agent 成功率和费用为 `null`。真实 12-fixture 模型实验仍缺最新可核对账本及独立冻结盲题，状态 **blocked**。

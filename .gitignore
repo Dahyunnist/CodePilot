@@ -25,6 +25,7 @@ reports/**/*.log
 reports/**/*.txt
 evals/public_cases/*/*/repo/
 evals/public_cases/cp2/cases/*/repo/
+evals/synthetic_cp12/private_gold/
 
 # Generated evaluation artifacts and local run logs.
 reports/
