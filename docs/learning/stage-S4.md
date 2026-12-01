@@ -143,8 +143,8 @@ Manifest 明确 `paired_model_experiment=false`，真实模型样本数为 0，�
 
 ## CP12 合成 oracle 校准（2026-12-01）
 
-新增 12 道公开、非盲合成缺陷夹具，覆盖 parser 边界、边界值、空输入、类型边缘、大小写归一、缺字段、分页、重试语义、falsey 值、十进制精度、日期边界和输入校验。每题先运行原始测试，再用本机人工 oracle 源码运行相同测试。
+新增 12 道公开、非盲合成缺陷夹具，覆盖 parser 边界、边界值、空输入、类型边缘、大小写归一、缺字段、分页、重试语义、falsey 值、十进制精度、日期边界和输入校验。冻结 `manifest.json` SHA-256：`d7b6d83eef90b3e2ac1fca7e69bedc12baf9e7ed6aa63e9aa737a423431bb729`。每题先运行原始测试，再用本机人工 oracle 源码运行相同测试。
 
-复现：`python evals/synthetic_cp12/freeze_synthetic_cp12.py`；变更源清单后显式加 `--refresh`；再运行 `python scripts/run_cp12_scripted.py --output evals/synthetic_cp12/reference-run-2026-12-01.json`。真实结果：**12/12 基线失败、12/12 oracle 修复通过**；结构测试 **3 passed**。报告仅记录退出码与状态，不含 oracle 源码。Gold 留在 Git 忽略的本机目录 `evals/synthetic_cp12/private_gold/`。
+复现：`python evals/synthetic_cp12/freeze_synthetic_cp12.py`；变更源清单后显式加 `--refresh`；再运行 `python scripts/run_cp12_scripted.py --output <新报告路径>`。2026-12-01 对当前固定 manifest 做两次独立运行：两次均为 **12/12 基线失败、12/12 oracle 修复通过**，逐题结果一致；报告均携带上述 manifest SHA。结构/重复性测试 **4 passed**。报告仅记录退出码、状态和清单 SHA，不含 oracle 源码。Gold 留在 Git 忽略的本机目录 `evals/synthetic_cp12/private_gold/`。
 
 这是公开合成夹具的 oracle 校准，不运行 CodePilot，不是盲测，也不代表 live-model 成功率；模型调用为 **0**，agent 成功率和费用为 `null`。真实 12-fixture 模型实验仍缺最新可核对账本及独立冻结盲题，状态 **blocked**。

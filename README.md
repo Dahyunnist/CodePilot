@@ -85,4 +85,4 @@ CP-2 真实模型与 baseline 评测仍被项目级用量、余额和完整预�
 
 ## CP12 合成 oracle 校准
 
-`evals/synthetic_cp12/` 冻结 12 道公开合成修复题。2026-12-01 校准结果为 12/12 基线测试失败、12/12 本地人工 oracle 修复通过，模型调用为 0。题目和 oracle 均公开，因此不是盲测，也不代表 CodePilot 或 live-model 成功率。真实 12-fixture 模型基线仍因当前预算无法核对而 blocked。
+`evals/synthetic_cp12/` 冻结 12 道公开合成修复题，manifest SHA-256 为 `d7b6d83eef90b3e2ac1fca7e69bedc12baf9e7ed6aa63e9aa737a423431bb729`。2026-12-01 两次独立校准均得到 12/12 基线测试失败、12/12 本地人工 oracle 修复通过；逐题结果相同，模型调用为 0。该运行只验证 fixture 与人工 oracle，不运行 CodePilot，不测 Agent 修复能力。题目和 oracle 均公开，因此不是盲测，也不代表真实模型成功率、费用或耗时。真实 12-fixture 模型基线仍因当前预算无法核对及独立盲题缺失而 blocked。
