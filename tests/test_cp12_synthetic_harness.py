@@ -43,3 +43,19 @@ def test_dataset_claims_only_oracle_calibration_not_agent_score():
     assert (ROOT / ".gitignore").read_text(encoding="utf-8").find(
         "evals/synthetic_cp12/private_gold/"
     ) >= 0
+
+
+def test_runner_report_binds_result_to_frozen_manifest_and_is_repeatable(tmp_path):
+    from scripts.run_cp12_scripted import run
+
+    manifest_path = DATASET / "manifest.json"
+    first = run(tmp_path / "first.json")
+    second = run(tmp_path / "second.json")
+    expected_sha = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+    for report in (first, second):
+        assert report["manifest_sha256"] == expected_sha
+        assert report["status"] == "passed"
+        assert report["baseline_red"] == report["manual_oracle_green"] == 12
+        assert report["model_calls"] == 0
+        assert report["agent_success_rate"] is None
+    assert first["cases"] == second["cases"]

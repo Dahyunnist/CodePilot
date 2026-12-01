@@ -137,6 +137,10 @@ Manifest 明确 `paired_model_experiment=false`，真实模型样本数为 0，�
 
 合成回归 `python -m pytest tests/test_live_fixture_preflight.py -q -p no:cacheprovider`：**3 passed**。覆盖合成 12 项、缺失物料、重复 ID、路径穿越和缺账本合同。仓库仍无真实 CP12 冻结清单/fixture/ledger；预检实现不代表 live baseline 已执行，状态仍 blocked。
 
+## CP12 合成校准报告绑定（2026-12-01）
+
+`scripts/run_cp12_scripted.py` 的新报告增加当前冻结 `manifest.json` 的 SHA-256。测试不修改旧参考报告，而是在 pytest 临时目录运行两次当前 runner，核对两份报告绑定相同 manifest、12/12 baseline red、12/12 manual oracle green、`model_calls=0`，且逐题结果一致。`tests/test_cp12_synthetic_harness.py`：**4 passed**。这是公开 synthetic/manual-oracle 校准，不是 Agent 能力或真实模型成绩。真实 12 题 live-model 仍需完整冻结题集与预算对账。
+
 ## CP12 合成 oracle 校准（2026-12-01）
 
 新增 12 道公开、非盲合成缺陷夹具，覆盖 parser 边界、边界值、空输入、类型边缘、大小写归一、缺字段、分页、重试语义、falsey 值、十进制精度、日期边界和输入校验。每题先运行原始测试，再用本机人工 oracle 源码运行相同测试。

@@ -98,6 +98,7 @@ def run(output: Path) -> dict:
         "schema_version": 1,
         "created_at_utc": datetime.now(timezone.utc).isoformat(),
         "suite_id": manifest["suite_id"],
+        "manifest_sha256": sha256(MANIFEST),
         "status": "passed" if passed else "failed",
         "evaluation_type": "synthetic_public_oracle_calibration_not_agent_evaluation",
         "synthetic_only": True,
