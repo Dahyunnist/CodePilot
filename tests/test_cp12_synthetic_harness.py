@@ -59,3 +59,26 @@ def test_runner_report_binds_result_to_frozen_manifest_and_is_repeatable(tmp_pat
         assert report["model_calls"] == 0
         assert report["agent_success_rate"] is None
     assert first["cases"] == second["cases"]
+
+
+def test_scripted_agent_report_is_labeled_and_bound_to_the_frozen_suite():
+    report_path = ROOT / "docs" / "learning" / "cp12-scripted-agent-report-2026-12-01.json"
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    manifest = json.loads((DATASET / "manifest.json").read_text(encoding="utf-8"))
+    expected_sha = hashlib.sha256((DATASET / "manifest.json").read_bytes()).hexdigest()
+
+    assert report["evidence_kind"] == "scripted_oracle"
+    assert report["synthetic_only"] is True
+    assert report["blind"] is False
+    assert report["manifest_sha256"] == expected_sha
+    assert report["fixture_count"] == report["baseline_failures"] == 12
+    assert report["scripted_oracle_agent_passes"] == 12
+    assert report["model_calls"] == report["network_calls"] == 0
+    assert report["real_model_metrics"] is None
+    assert [case["fixture_id"] for case in report["cases"]] == [
+        row["fixture_id"] for row in manifest["fixtures"]
+    ]
+    assert all(case["baseline_exit_code"] == 1 for case in report["cases"])
+    assert all(case["agent_status"] == "success" for case in report["cases"])
+    assert all(case["post_patch_tests_passed"] and case["verified"] for case in report["cases"])
+    assert all(case["scripted_provider_calls"] == 7 for case in report["cases"])

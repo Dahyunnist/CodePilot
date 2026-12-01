@@ -85,4 +85,6 @@ CP-2 真实模型与 baseline 评测仍被项目级用量、余额和完整预�
 
 ## CP12 合成 oracle 校准
 
-`evals/synthetic_cp12/` 冻结 12 道公开合成修复题，manifest SHA-256 为 `d7b6d83eef90b3e2ac1fca7e69bedc12baf9e7ed6aa63e9aa737a423431bb729`。2026-12-01 两次独立校准均得到 12/12 基线测试失败、12/12 本地人工 oracle 修复通过；逐题结果相同，模型调用为 0。该运行只验证 fixture 与人工 oracle，不运行 CodePilot，不测 Agent 修复能力。题目和 oracle 均公开，因此不是盲测，也不代表真实模型成功率、费用或耗时。真实 12-fixture 模型基线仍因当前预算无法核对及独立盲题缺失而 blocked。
+`evals/synthetic_cp12/` 冻结 12 道公开合成修复题。运行 `python scripts/run_cp12_agent_mock.py --output reports/cp12-agent-scripted-oracle-2026-12-01.json`，可用本地人工 oracle 和固定 scripted provider 驱动真实 Agent、工具注册表、独立工作区与测试流程。2026-12-01 结果为 12/12 基线失败、12/12 Agent scripted-oracle 校准通过；每题 7 次固定 provider 响应，模型调用和网络调用均为 0。逐题结果见[校准报告](docs/learning/cp12-scripted-agent-report-2026-12-01.json)。
+
+此结果只验证 Agent 工具链能按预设步骤执行补丁并验证测试，不衡量模型修复能力、成功率、费用或耗时。题目公开，运行使用本地人工 oracle，故不是盲测。`evals/synthetic_cp12/private_gold/` 被 Git 忽略；运行者须自行准备对应 oracle 文件，不能提交或上传 gold。真实模型基线仍受预算核对和独立盲题缺失阻塞。

@@ -114,12 +114,17 @@ def run_tests(
 
     try:
         test_environment = _safe_environment()
-        src_path = repo_root.resolve(strict=True) / "src"
+        resolved_root = repo_root.resolve(strict=True)
+        src_path = resolved_root / "src"
         if src_path.is_dir():
-            test_environment["PYTHONPATH"] = str(src_path)
+            test_environment["PYTHONPATH"] = os.pathsep.join(
+                (str(src_path), str(resolved_root))
+            )
+        else:
+            test_environment["PYTHONPATH"] = str(resolved_root)
         completed = subprocess.run(
             normalized,
-            cwd=repo_root.resolve(strict=True),
+            cwd=resolved_root,
             env=test_environment,
             capture_output=True,
             text=True,
@@ -240,8 +245,10 @@ def build_docker_command(
             ]
         )
     if (root / "src").is_dir():
-        command.extend(["--env", "PYTHONPATH=/workspace/src"])
+        command.extend(["--env", "PYTHONPATH=/workspace/src:/workspace"])
     elif (root / "django" / "__init__.py").is_file():
+        command.extend(["--env", "PYTHONPATH=/workspace"])
+    else:
         command.extend(["--env", "PYTHONPATH=/workspace"])
     command.extend(["--workdir", "/workspace", image, docker_python])
     if runner == "pytest":
