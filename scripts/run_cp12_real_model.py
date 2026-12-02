@@ -38,7 +38,10 @@ MAX_TOKENS_PER_FIXTURE = 12_000
 # ¥7.5 per USD. Cached-input discounts are intentionally ignored.
 INPUT_CNY_PER_TOKEN = 0.00000225
 OUTPUT_CNY_PER_TOKEN = 0.000009
-FIXTURE_RESERVE_CNY = MAX_TOKENS_PER_FIXTURE * OUTPUT_CNY_PER_TOKEN
+# A fixture's combined input + output is capped at 12,000 tokens. Reserve each
+# token at the higher rate so the estimate remains conservative if prices move.
+MAX_CNY_PER_TOKEN = max(INPUT_CNY_PER_TOKEN, OUTPUT_CNY_PER_TOKEN)
+FIXTURE_RESERVE_CNY = MAX_TOKENS_PER_FIXTURE * MAX_CNY_PER_TOKEN
 TOTAL_RESERVE_CNY = FIXTURE_RESERVE_CNY * 12
 ALLOWED_MODELS = {"deepseek-flash", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp"}
 
@@ -198,6 +201,8 @@ def _baseline(repo: Path) -> int:
 def run(output: Path, dotenv: Path) -> dict:
     if output.exists():
         raise FileExistsError("refusing to overwrite output report")
+    # Every fixture is bounded by MAX_TOKENS_PER_FIXTURE in BudgetedModel.
+    # Reserving the worst-priced rate for all 12 fixtures bounds the full run.
     if TOTAL_RESERVE_CNY > CAP_CNY:
         raise ValueError("CNY cap cannot cover full-run reserve")
     manifest, manifest_sha = _check_manifest()

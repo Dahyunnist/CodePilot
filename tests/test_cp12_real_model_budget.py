@@ -45,6 +45,16 @@ def test_budgeted_model_stops_before_exceeding_cny_cap():
     assert model.provider_requests == 0
 
 
+def test_full_run_reserve_covers_worst_rate_for_all_fixtures():
+    assert runner.MAX_CNY_PER_TOKEN == max(
+        runner.INPUT_CNY_PER_TOKEN, runner.OUTPUT_CNY_PER_TOKEN
+    )
+    assert runner.TOTAL_RESERVE_CNY == pytest.approx(
+        12 * MAX_TOKENS_PER_FIXTURE * runner.MAX_CNY_PER_TOKEN
+    )
+    assert runner.TOTAL_RESERVE_CNY <= runner.CAP_CNY
+
+
 def test_budgeted_model_tracks_actual_usage_without_saving_input_text():
     client = FakeClient(reply=ModelReply(input_tokens=100, output_tokens=20))
     model = BudgetedModel(client)
