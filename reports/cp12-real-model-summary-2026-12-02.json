@@ -16,6 +16,7 @@
   "budget_exceeded_count": 11,
   "test_failure_count": 1,
   "model_calls": 51,
+  "budget_timeline_status": "unavailable_for_historical_run",
   "input_tokens": 140124,
   "output_tokens": 5724,
   "estimated_cost_cny": 0.366795,

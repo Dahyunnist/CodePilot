@@ -143,6 +143,38 @@ def test_budget_diagnostics_report_effective_caps_without_content():
                 set(diagnostics))
 
 
+def test_budget_timeline_exports_numeric_allowlist_only():
+    import json
+
+    events = [{"event": "model_budget_reserved", "step": 1,
+               "estimated_input_tokens": 300, "max_completion_tokens": 512, "remaining_tokens": 900,
+               "messages": "SECRET_SENTINEL", "tool_arguments": {"patch": "SECRET_SENTINEL"}},
+              {"event": "model_budget_reserved", "step": 2,
+               "estimated_input_tokens": 450, "max_completion_tokens": 256, "remaining_tokens": 500,
+               "patch": "SECRET_SENTINEL"},
+              {"event": "model_finished", "step": 1, "input_tokens": 250,
+               "output_tokens": 40, "content": "SECRET_SENTINEL"}]
+    exported = runner.export_budget_timeline(events)
+    assert exported == [
+        {"step": 1, "estimated_input_tokens": 300, "max_completion_tokens": 512,
+         "remaining_tokens": 900, "actual_input_tokens": 250, "actual_output_tokens": 40},
+        {"step": 2, "estimated_input_tokens": 450, "max_completion_tokens": 256,
+         "remaining_tokens": 500, "actual_input_tokens": None, "actual_output_tokens": None},
+    ]
+    assert "SECRET_SENTINEL" not in json.dumps(exported)
+
+
+def test_budget_timeline_drops_malformed_nonfinite_negative_and_nonmonotonic_events():
+    events = [
+        {"event": "model_budget_reserved", "step": 1, "estimated_input_tokens": 1, "max_completion_tokens": 1, "remaining_tokens": 2},
+        {"event": "model_budget_reserved", "step": 1, "estimated_input_tokens": 2, "max_completion_tokens": 2, "remaining_tokens": 2},
+        {"event": "model_budget_reserved", "step": 2, "estimated_input_tokens": -1, "max_completion_tokens": 2, "remaining_tokens": 2},
+        {"event": "model_budget_reserved", "step": 3, "estimated_input_tokens": float("nan"), "max_completion_tokens": 2, "remaining_tokens": 2},
+        {"event": "model_budget_reserved", "step": "4", "estimated_input_tokens": 1, "max_completion_tokens": 2, "remaining_tokens": 2},
+    ]
+    assert len(runner.export_budget_timeline(events)) == 1
+
+
 def test_live_balance_fails_closed_for_unapproved_provider(monkeypatch):
     config = ModelConfig(model="deepseek-v4-flash", api_key="test-secret",
                          base_url="https://api.example.com")

@@ -22,4 +22,4 @@
 
 下步只做离线修复：核对 skill 与 Agent 预算计算、给运行器增加安全诊断字段，再用 scripted provider 重放边界测试。再次调用真实模型前，先确认 CP 全周期累计用量和 ¥10 cap 剩余额度；目前给定 CSV 无法按项目可靠归因。
 
-后续脱敏报告已补 `budget_diagnostics`：有效 token/耗时/步骤/测试次数上限及观测计数，不含提示、工具输出或补丁。合同测试 8 项通过。此改动不补写旧运行的诊断；旧根因仍未知。
+后续脱敏报告已补 `budget_diagnostics`：有效 token/耗时/步骤/测试次数上限及观测计数，不含提示、工具输出或补丁。新 runner 另从内存结构化事件导出严格数值白名单预算轨迹；不持久化其他事件字段。历史汇总标记 `budget_timeline_status=unavailable_for_historical_run`，不补写旧运行轨迹，旧根因仍未知。合同测试覆盖敏感哨兵过滤及异常数值。

@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -71,6 +72,75 @@ def _budget_diagnostics(task: Task, result, elapsed_ms: int) -> dict:
             "test_attempts": test_attempts,
         },
     }
+
+
+def export_budget_timeline(events) -> list[dict]:
+    """Export budget numbers only; discard all other event fields."""
+    reservations = {}
+    actuals = {}
+    for event in events:
+        if not isinstance(event, dict):
+            continue
+        name = event.get("event")
+        step = event.get("step")
+        if type(step) is not int or step < 1:
+            continue
+        if name == "model_budget_reserved":
+            input_tokens = event.get("estimated_input_tokens")
+            completion_tokens = event.get("max_completion_tokens")
+            remaining_tokens = event.get("remaining_tokens")
+            values = (input_tokens, completion_tokens, remaining_tokens)
+            if any(type(value) not in (int, float) or not math.isfinite(value) or value < 0
+                   for value in values):
+                continue
+            reservations[step] = {
+                "step": step,
+                "estimated_input_tokens": input_tokens,
+                "max_completion_tokens": completion_tokens,
+                "remaining_tokens": remaining_tokens,
+            }
+        elif name == "model_finished":
+            input_tokens = event.get("input_tokens")
+            output_tokens = event.get("output_tokens")
+            values = (input_tokens, output_tokens)
+            if any(type(value) not in (int, float) or not math.isfinite(value) or value < 0
+                   for value in values):
+                continue
+            actuals[step] = {"actual_input_tokens": input_tokens,
+                             "actual_output_tokens": output_tokens}
+
+    rows = []
+    for step in sorted(reservations):
+        if rows and step <= rows[-1]["step"]:
+            continue
+        rows.append({**reservations[step], **actuals.get(step, {
+            "actual_input_tokens": None, "actual_output_tokens": None,
+        })})
+    return rows
+
+
+class BudgetEventCollector:
+    """Keep structured events in memory; public reports use a strict allowlist."""
+
+    path = None
+
+    def __init__(self) -> None:
+        self.events = []
+
+    def event(self, event: str, step: int, **fields: object) -> None:
+        self.events.append({"event": event, "step": step, **fields})
+
+    def tool_started(self, step, call) -> None:
+        return None
+
+    def tool_finished(self, step, result, call_id=None) -> None:
+        return None
+
+    def patch_started(self, call) -> None:
+        return None
+
+    def patch_finished(self, call, result) -> None:
+        return None
 
 
 class BudgetedModel:
@@ -284,8 +354,9 @@ def run(output: Path, dotenv: Path) -> dict:
             )
             registry = ToolRegistry(workspace.path, command, test_timeout_seconds=45,
                                     execution_mode="host", host_tests_approved=True)
+            trace = BudgetEventCollector()
             started = time.perf_counter()
-            result = Agent(model, registry, run_id=fixture_id).run(task)
+            result = Agent(model, registry, run_id=fixture_id, tracer=trace).run(task)
             test_ok = bool(result.test_result and result.test_result.ok)
             tool_names = [item.tool_name for item in result.tool_results]
             suggest_ms = sum(item.duration_ms for item in result.tool_results
@@ -306,6 +377,8 @@ def run(output: Path, dotenv: Path) -> dict:
             "max_input_token_upper_bound": model.max_input_bound_by_fixture[fixture_id],
                 "elapsed_ms": elapsed_ms,
                 "budget_diagnostics": _budget_diagnostics(task, result, elapsed_ms),
+                "budget_timeline_status": "captured" if trace.events else "unavailable",
+                "budget_timeline": export_budget_timeline(trace.events),
                 "suggest_tests_elapsed_ms": suggest_ms,
                 "patch_sha256": hashlib.sha256(result.diff.encode()).hexdigest() if result.diff else None,
                 "tool_names": tool_names,
