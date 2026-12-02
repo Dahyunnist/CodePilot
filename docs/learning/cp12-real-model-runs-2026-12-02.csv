@@ -1,0 +1,6 @@
+run,agent_success,budget_exceeded,other_agent_failure,fixture_tests_pass,fixture_count,provider_requests,estimated_cost_cny,classification
+R1,0,11,1,11,12,51,0.366795,completed_with_failures
+R2,0,12,0,12,12,52,0.376740,completed_with_failures
+R3,0,11,1,11,12,49,0.34149375,completed_with_failures
+R4,2,0,10,11,12,69,0.4942215,completed_with_failures
+R5,4,3,5,12,12,72,0.5267925,completed_with_failures

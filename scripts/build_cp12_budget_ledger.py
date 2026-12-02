@@ -85,6 +85,8 @@ def build_ledger(usage_csv: Path, prior_report: Path, output: Path,
         "historical_spend_cny": float(historical),
         "previous_cp12_run_cny": float(previous_run),
         "remaining_cap_cny": float(remaining),
+        "completed_runs": [],
+        "pending_run": None,
         "usage_summary": {
             "key_alias": key_alias,
             "request_count": requests,

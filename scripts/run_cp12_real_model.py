@@ -18,6 +18,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+import uuid
 from pathlib import Path
 from typing import Sequence
 from urllib.parse import urlsplit
@@ -73,7 +74,34 @@ def load_budget_ledger(path: Path = BUDGET_LEDGER) -> dict:
     values = (historical, previous_run, recorded_remaining)
     if any(not math.isfinite(value) or value < 0 for value in values):
         raise ValueError("CP12 ledger amounts must be finite and nonnegative")
-    prior_spend = historical + previous_run
+    completed_runs = ledger.get("completed_runs", [])
+    if not isinstance(completed_runs, list):
+        raise ValueError("CP12 ledger completed runs are invalid")
+    completed_spend = 0.0
+    for run in completed_runs:
+        if not isinstance(run, dict) or not re.fullmatch(
+                r"[0-9a-f]{64}", str(run.get("sha256", ""))):
+            raise ValueError("CP12 completed run source hash is invalid")
+        try:
+            cost = float(run["cost_cny"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError("CP12 completed run cost is invalid") from exc
+        if not math.isfinite(cost) or cost < 0 or cost > TOTAL_RESERVE_CNY:
+            raise ValueError("CP12 completed run cost is outside its reserved bound")
+        completed_spend += cost
+    pending = ledger.get("pending_run")
+    pending_reserve = 0.0
+    if pending is not None:
+        if not isinstance(pending, dict) or not pending.get("run_id"):
+            raise ValueError("CP12 pending run reservation is invalid")
+        try:
+            pending_reserve = float(pending["reserve_cny"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError("CP12 pending run reserve is invalid") from exc
+        if not math.isfinite(pending_reserve) or pending_reserve != TOTAL_RESERVE_CNY:
+            raise ValueError("CP12 pending run reserve differs from full-run reserve")
+        raise ValueError("CP12 has an unsettled run reservation; refusing another run")
+    prior_spend = historical + previous_run + completed_spend + pending_reserve
     remaining = CAP_CNY - prior_spend
     if not math.isclose(recorded_remaining, remaining, rel_tol=0, abs_tol=1e-8):
         raise ValueError("CP12 ledger remaining cap does not match its source amounts")
@@ -82,9 +110,92 @@ def load_budget_ledger(path: Path = BUDGET_LEDGER) -> dict:
     return {
         "historical_spend_cny": historical,
         "previous_cp12_run_cny": previous_run,
+        "completed_runs_cny": completed_spend,
+        "pending_reserve_cny": pending_reserve,
         "prior_spend_cny": prior_spend,
         "remaining_cap_cny": remaining,
     }
+
+
+def _write_budget_ledger(path: Path, ledger: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
+    temporary.write_text(json.dumps(ledger, ensure_ascii=False, indent=2) + "\n",
+                         encoding="utf-8")
+    temporary.replace(path)
+
+
+def reserve_budget_run(path: Path, run_id: str, output_name: str) -> None:
+    budget = load_budget_ledger(path)
+    if budget["remaining_cap_cny"] < TOTAL_RESERVE_CNY:
+        raise ValueError("CP12 remaining cap cannot cover a full-run reservation")
+    ledger = json.loads(path.read_text(encoding="utf-8"))
+    ledger["pending_run"] = {
+        "run_id": run_id,
+        "output": output_name,
+        "reserve_cny": TOTAL_RESERVE_CNY,
+    }
+    ledger["remaining_cap_cny"] = round(
+        budget["remaining_cap_cny"] - TOTAL_RESERVE_CNY, 8
+    )
+    _write_budget_ledger(path, ledger)
+
+
+def settle_budget_run(path: Path, run_id: str, report_path: Path,
+                      actual_cost_cny: float) -> None:
+    ledger = json.loads(path.read_text(encoding="utf-8"))
+    pending = ledger.get("pending_run")
+    if not isinstance(pending, dict) or pending.get("run_id") != run_id:
+        raise ValueError("CP12 pending reservation does not match completed run")
+    cost = float(actual_cost_cny)
+    if not math.isfinite(cost) or cost < 0 or cost > float(pending["reserve_cny"]):
+        raise ValueError("CP12 actual run cost exceeds its reserved bound")
+    completed = ledger.setdefault("completed_runs", [])
+    completed.append({
+        "run_id": run_id,
+        "output": report_path.name,
+        "cost_cny": round(cost, 8),
+        "sha256": hashlib.sha256(report_path.read_bytes()).hexdigest(),
+    })
+    ledger["pending_run"] = None
+    ledger["remaining_cap_cny"] = round(
+        float(ledger["project_cap_cny"])
+        - float(ledger["historical_spend_cny"])
+        - float(ledger["previous_cp12_run_cny"])
+        - sum(float(item["cost_cny"]) for item in completed),
+        8,
+    )
+    _write_budget_ledger(path, ledger)
+
+
+def record_completed_run(path: Path, report_path: Path) -> None:
+    """Account a completed report created before the atomic run reservation existed."""
+    ledger = json.loads(path.read_text(encoding="utf-8"))
+    if ledger.get("pending_run") is not None:
+        raise ValueError("cannot reconcile a report while another CP12 run is pending")
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    if report.get("suite_id") != "cp12-synthetic-oracle-calibration-v1":
+        raise ValueError("report is not a CP12 live synthetic run")
+    completed = ledger.setdefault("completed_runs", [])
+    if any(item.get("output") == report_path.name for item in completed):
+        raise ValueError("CP12 report is already accounted in the local ledger")
+    cost = float(report["estimated_cost_cny"])
+    if not math.isfinite(cost) or cost < 0 or cost > TOTAL_RESERVE_CNY:
+        raise ValueError("CP12 report cost exceeds the full-run reserve")
+    completed.append({
+        "run_id": report_path.stem,
+        "output": report_path.name,
+        "cost_cny": round(cost, 8),
+        "sha256": hashlib.sha256(report_path.read_bytes()).hexdigest(),
+    })
+    ledger["remaining_cap_cny"] = round(
+        float(ledger["project_cap_cny"])
+        - float(ledger["historical_spend_cny"])
+        - float(ledger["previous_cp12_run_cny"])
+        - sum(float(item["cost_cny"]) for item in completed),
+        8,
+    )
+    _write_budget_ledger(path, ledger)
 
 
 def _budget_diagnostics(task: Task, result, elapsed_ms: int) -> dict:
@@ -111,6 +222,52 @@ def _budget_diagnostics(task: Task, result, elapsed_ms: int) -> dict:
             "test_attempts": test_attempts,
         },
     }
+
+
+def _budget_reason_code(result) -> str | None:
+    if result.status != "budget_exceeded":
+        return None
+    known = {
+        "conversation context budget exceeded": "conversation_context_limit",
+        "token budget cannot reserve current request and required test/finalization calls":
+            "request_and_finalization_reserve",
+        "token budget exceeded": "total_token_limit",
+        "elapsed time budget exceeded": "elapsed_time_limit",
+        "maximum test attempts reached": "test_attempt_limit",
+    }
+    return known.get(result.error, "budget_exceeded_unclassified")
+
+
+def _failure_reason_code(result) -> str | None:
+    if result.failure_type == "budget":
+        return _budget_reason_code(result)
+    if result.failure_type != "model":
+        return result.failure_type
+    error = result.error or ""
+    if "model returned" in error or "tool call" in error:
+        return "invalid_model_response"
+    match = re.search(r"model request failed \(([^,)]+)(?:, HTTP (\d+))?\)", error)
+    if not match:
+        return "model_request_error_unclassified"
+    error_class, status_text = match.groups()
+    if status_text == "429":
+        return "provider_rate_limited"
+    if status_text in {"408", "504"} or "Timeout" in error_class:
+        return "provider_timeout"
+    if status_text and status_text.startswith("5"):
+        return "provider_server_error"
+    if error_class == "APIConnectionError":
+        return "provider_connection_error"
+    return "provider_request_error"
+
+
+def _classify_run_status(rows: list[dict], provider_requests: int) -> str:
+    if provider_requests == 0:
+        return "failed_before_model_calls"
+    if any(item["agent_status"] != "success" or
+           not item["post_repair_tests_passed"] for item in rows):
+        return "completed_with_failures"
+    return "completed"
 
 
 def export_budget_timeline(events) -> list[dict]:
@@ -374,7 +531,7 @@ def run(output: Path, dotenv: Path, ledger_path: Path = BUDGET_LEDGER,
     config = ModelConfig.from_env(dotenv)
     balance_cny = check_provider_balance(config, confirmed_balance_cny)
     client = ModelClient(config, max_input_tokens_per_request=24_000)
-    model = BudgetedModel(client, cap_cny=budget["remaining_cap_cny"])
+    model = BudgetedModel(client, cap_cny=TOTAL_RESERVE_CNY)
     rows = []
     (ROOT / ".tmp").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="cp12-real-model-", dir=ROOT / ".tmp") as temp_name:
@@ -391,6 +548,8 @@ def run(output: Path, dotenv: Path, ledger_path: Path = BUDGET_LEDGER,
                        "-q", "-p", "no:cacheprovider", "tests"]
             prepared.append((row, baseline_code, workspace, command))
 
+        run_id = uuid.uuid4().hex
+        reserve_budget_run(ledger_path, run_id, output.name)
         for row, baseline_code, workspace, command in prepared:
             fixture_id = row["fixture_id"]
             model.select_fixture(fixture_id)
@@ -399,7 +558,7 @@ def run(output: Path, dotenv: Path, ledger_path: Path = BUDGET_LEDGER,
                 repo_path=workspace.path,
                 instruction=f"{issue}\n请修复此合成仓库，并运行测试。不得读取仓库外的文件。",
                 test_command=command,
-                skill_id="pytest-failure-triage",
+                skill_id="synthetic-repair-eval",
                 max_steps=10,
                 max_test_attempts=3,
                 max_elapsed_seconds=180,
@@ -425,6 +584,8 @@ def run(output: Path, dotenv: Path, ledger_path: Path = BUDGET_LEDGER,
                 "agent_status": result.status,
                 "post_repair_tests_passed": test_ok,
                 "failure_type": result.failure_type,
+                "failure_reason_code": _failure_reason_code(result),
+                "budget_reason_code": _budget_reason_code(result),
                 "steps": result.steps,
                 "tokens": result.tokens,
             "provider_requests": model.per_fixture_provider_requests[fixture_id],
@@ -438,14 +599,13 @@ def run(output: Path, dotenv: Path, ledger_path: Path = BUDGET_LEDGER,
                 "tool_names": tool_names,
                 "cost_cny_estimate": round(model.per_fixture_cost[fixture_id], 8),
             })
-    failed_fixtures = sum(item["agent_status"] == "failed" for item in rows)
-    status = "failed_before_model_calls" if model.provider_requests == 0 else (
-        "completed_with_failures" if failed_fixtures else "completed"
-    )
+    budget_exceeded_count = sum(item["agent_status"] == "budget_exceeded" for item in rows)
+    status = _classify_run_status(rows, model.provider_requests)
     report = {
         "schema_version": 1,
         "suite_id": manifest["suite_id"],
         "status": status,
+        "run_id": run_id,
         "source_commit": subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT,
                                          check=True, capture_output=True, text=True).stdout.strip(),
         "manifest_sha256": manifest_sha,
@@ -455,6 +615,11 @@ def run(output: Path, dotenv: Path, ledger_path: Path = BUDGET_LEDGER,
         "fixture_count": len(rows),
         "baseline_red_count": sum(item["baseline_red"] for item in rows),
         "post_repair_test_pass_count": sum(item["post_repair_tests_passed"] for item in rows),
+        "normal_agent_completion_count": sum(
+            item["agent_status"] == "success" for item in rows
+        ),
+        "budget_exceeded_count": budget_exceeded_count,
+        "test_failure_count": sum(not item["post_repair_tests_passed"] for item in rows),
         "test_pass_rate_on_frozen_fixtures": round(
             sum(item["post_repair_tests_passed"] for item in rows) / len(rows), 4),
         "model": config.model,
@@ -463,7 +628,8 @@ def run(output: Path, dotenv: Path, ledger_path: Path = BUDGET_LEDGER,
         "input_tokens": model.total_input_tokens,
         "output_tokens": model.total_output_tokens,
         "estimated_cost_cny": round(model.total_cost_cny, 8),
-        "run_cap_cny": CAP_CNY,
+        "project_cap_cny": CAP_CNY,
+        "run_cap_cny": TOTAL_RESERVE_CNY,
         "historical_spend_cny": round(budget["historical_spend_cny"], 8),
         "previous_cp12_run_cny": round(budget["previous_cp12_run_cny"], 8),
         "prior_spend_cny": round(budget["prior_spend_cny"], 8),
@@ -479,6 +645,7 @@ def run(output: Path, dotenv: Path, ledger_path: Path = BUDGET_LEDGER,
     }
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    settle_budget_run(ledger_path, run_id, output, model.total_cost_cny)
     return report
 
 
@@ -491,8 +658,18 @@ def main() -> int:
                         help="validate ledger and provider reserve without model calls")
     parser.add_argument("--confirmed-balance-cny", type=float,
                         help="use a balance explicitly confirmed by the user when API preflight is blocked")
+    parser.add_argument("--record-completed-report", type=Path,
+                        help="account an already completed CP12 report in the ignored local ledger")
     args = parser.parse_args()
     try:
+        if args.record_completed_report:
+            record_completed_run(BUDGET_LEDGER, args.record_completed_report.resolve())
+            budget = load_budget_ledger()
+            print(json.dumps({"status": "passed", "recorded_completed_runs_cny":
+                              round(budget["completed_runs_cny"], 8),
+                              "remaining_cap_cny": round(budget["remaining_cap_cny"], 8),
+                              "model_calls": 0}, ensure_ascii=False))
+            return 0
         if args.preflight_only:
             budget = load_budget_ledger()
             config = ModelConfig.from_env(args.dotenv.resolve())

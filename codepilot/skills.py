@@ -63,6 +63,29 @@ SKILLS: dict[str, RepairSkill] = {
         max_test_attempts=3,
         max_total_tokens=18_000,
     ),
+    "synthetic-repair-eval": RepairSkill(
+        schema_version=1,
+        skill_id="synthetic-repair-eval",
+        title="冻结合成仓库修复评测",
+        objective="修复一个冻结的合成 Python 仓库失败测试，并验证修复。",
+        input_contract=(
+            "必需：合成任务说明",
+            "必需：隔离仓库",
+            "必需：仓库内 pytest 命令",
+        ),
+        instructions=(
+            "只处理给定隔离仓库和合成任务。先读失败测试及实现，再做最小修复。运行指定测试并核对差异。"
+            "不得访问仓库外文件、网络、私有数据或凭据；不得提交。"
+        ),
+        exit_conditions=(
+            "测试通过后总结修改和验证结果。",
+            "无法定位根因、测试失败或预算不足时停止并报告真实状态。",
+        ),
+        allowed_tools=_READ_AND_PATCH | {"suggest_tests"},
+        max_steps=10,
+        max_test_attempts=3,
+        max_total_tokens=24_000,
+    ),
     "api-contract-check": RepairSkill(
         schema_version=1,
         skill_id="api-contract-check",

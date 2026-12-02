@@ -86,6 +86,82 @@ def test_budget_ledger_rejects_remaining_cap_mismatch(tmp_path):
         runner.load_budget_ledger(path)
 
 
+def test_pending_reservation_blocks_repeat_and_settlement_charges_actual_cost(tmp_path):
+    ledger = {
+        "schema_version": 1, "currency": "CNY", "project_cap_cny": 10.0,
+        "historical_spend_cny": 3.0, "previous_cp12_run_cny": 1.0,
+        "remaining_cap_cny": 6.0,
+        "sources": [{"sha256": "a" * 64}, {"sha256": "b" * 64}],
+        "completed_runs": [], "pending_run": None,
+    }
+    path = tmp_path / "ledger.json"
+    path.write_text(json.dumps(ledger), encoding="utf-8")
+
+    runner.reserve_budget_run(path, "run-one", "run-one.json")
+    with pytest.raises(ValueError, match="unsettled run reservation"):
+        runner.load_budget_ledger(path)
+
+    report = tmp_path / "run-one.json"
+    report.write_text('{"suite_id":"test"}', encoding="utf-8")
+    runner.settle_budget_run(path, "run-one", report, 0.25)
+    budget = runner.load_budget_ledger(path)
+    assert budget["completed_runs_cny"] == pytest.approx(0.25)
+    assert budget["remaining_cap_cny"] == pytest.approx(5.75)
+
+
+def test_settlement_rejects_cost_above_reserved_amount(tmp_path):
+    ledger = {
+        "schema_version": 1, "currency": "CNY", "project_cap_cny": 10.0,
+        "historical_spend_cny": 3.0, "previous_cp12_run_cny": 1.0,
+        "remaining_cap_cny": 6.0,
+        "sources": [{"sha256": "a" * 64}, {"sha256": "b" * 64}],
+        "completed_runs": [], "pending_run": None,
+    }
+    path = tmp_path / "ledger.json"
+    path.write_text(json.dumps(ledger), encoding="utf-8")
+    runner.reserve_budget_run(path, "run-one", "run-one.json")
+    report = tmp_path / "run-one.json"
+    report.write_text("{}", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="exceeds its reserved bound"):
+        runner.settle_budget_run(path, "run-one", report,
+                                 runner.TOTAL_RESERVE_CNY + 0.01)
+
+
+def test_budget_failure_is_not_reported_as_success_and_reason_is_sanitized():
+    result = SimpleNamespace(
+        status="budget_exceeded",
+        error="conversation context budget exceeded",
+    )
+    row = {"agent_status": "budget_exceeded", "post_repair_tests_passed": True}
+
+    assert runner._budget_reason_code(result) == "conversation_context_limit"
+    assert runner._classify_run_status([row], provider_requests=4) == "completed_with_failures"
+    assert runner._classify_run_status([row], provider_requests=0) == "failed_before_model_calls"
+
+
+def test_cp12_uses_dedicated_bounded_skill_without_raising_general_cap():
+    from codepilot.skills import get_skill
+
+    skill = get_skill("synthetic-repair-eval")
+    assert skill.max_total_tokens == 24_000
+    assert get_skill("pytest-failure-triage").max_total_tokens == 18_000
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        ("model request failed (APIConnectionError): blocked", "provider_connection_error"),
+        ("model request failed (RateLimitError, HTTP 429): limited", "provider_rate_limited"),
+        ("model returned no choices", "invalid_model_response"),
+        ("unknown", "model_request_error_unclassified"),
+    ],
+)
+def test_model_failure_reason_is_sanitized(error, expected):
+    result = SimpleNamespace(status="failed", failure_type="model", error=error)
+    assert runner._failure_reason_code(result) == expected
+
+
 def test_preflight_only_reports_budget_gate_without_running_model(monkeypatch, capsys):
     import json
     import sys
