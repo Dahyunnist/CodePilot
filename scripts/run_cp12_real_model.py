@@ -40,6 +40,7 @@ INPUT_CNY_PER_TOKEN = 0.00000225
 OUTPUT_CNY_PER_TOKEN = 0.000009
 FIXTURE_RESERVE_CNY = MAX_TOKENS_PER_FIXTURE * OUTPUT_CNY_PER_TOKEN
 TOTAL_RESERVE_CNY = FIXTURE_RESERVE_CNY * 12
+ALLOWED_MODELS = {"deepseek-flash", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp"}
 
 
 class BudgetedModel:
@@ -98,6 +99,8 @@ class BudgetedModel:
 
 def check_provider_balance(config: ModelConfig) -> float:
     """Read live DeepSeek CNY balance without logging credentials or payload."""
+    if config.model.casefold() not in ALLOWED_MODELS:
+        raise ValueError("live CP12 evaluation requires an approved Flash model id")
     if not config.base_url or (urlsplit(config.base_url).hostname or "").casefold() != "api.deepseek.com":
         raise ValueError("live CP12 evaluation requires the approved DeepSeek API host")
     request = urllib.request.Request(

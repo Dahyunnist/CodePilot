@@ -91,7 +91,7 @@ def test_live_balance_reads_only_cny_and_uses_approved_endpoint(monkeypatch):
 
 
 def test_live_balance_fails_closed_for_unapproved_provider(monkeypatch):
-    config = ModelConfig(model="gpt-test", api_key="test-secret",
+    config = ModelConfig(model="deepseek-v4-flash", api_key="test-secret",
                          base_url="https://api.example.com")
     called = False
 
@@ -103,6 +103,24 @@ def test_live_balance_fails_closed_for_unapproved_provider(monkeypatch):
     monkeypatch.setattr(runner.urllib.request, "urlopen", unexpected_urlopen)
 
     with pytest.raises(ValueError, match="approved DeepSeek API host"):
+        runner.check_provider_balance(config)
+
+    assert not called
+
+
+def test_live_balance_rejects_model_with_unapproved_price_before_network(monkeypatch):
+    config = ModelConfig(model="deepseek-v4-pro", api_key="test-secret",
+                         base_url="https://api.deepseek.com")
+    called = False
+
+    def unexpected_urlopen(*_args, **_kwargs):
+        nonlocal called
+        called = True
+        raise AssertionError("network should not be called")
+
+    monkeypatch.setattr(runner.urllib.request, "urlopen", unexpected_urlopen)
+
+    with pytest.raises(ValueError, match="approved Flash model id"):
         runner.check_provider_balance(config)
 
     assert not called
