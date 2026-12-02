@@ -31,6 +31,7 @@ def test_budgeted_model_blocks_request_that_cannot_fit_fixture_token_cap():
 
     assert client.calls == 0
     assert model.provider_requests == 0
+    assert model.blocked_requests_by_reason == {"fixture_token_cap": 1}
 
 
 def test_budgeted_model_stops_before_exceeding_cny_cap():
@@ -43,6 +44,7 @@ def test_budgeted_model_stops_before_exceeding_cny_cap():
 
     assert client.calls == 0
     assert model.provider_requests == 0
+    assert model.blocked_requests_by_reason == {"run_cost_cap": 1}
 
 
 def test_full_run_reserve_covers_worst_rate_for_all_fixtures():

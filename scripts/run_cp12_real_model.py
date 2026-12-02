@@ -33,7 +33,7 @@ from codepilot.workspace import WorkspaceManager
 DATASET = ROOT / "evals" / "synthetic_cp12"
 MANIFEST = DATASET / "manifest.json"
 CAP_CNY = 10.0
-MAX_TOKENS_PER_FIXTURE = 12_000
+MAX_TOKENS_PER_FIXTURE = 36_000
 # Conservative CNY rates from current DeepSeek Flash list prices, converted at
 # ¥7.5 per USD. Cached-input discounts are intentionally ignored.
 INPUT_CNY_PER_TOKEN = 0.00000225
@@ -59,12 +59,23 @@ class BudgetedModel:
         self.provider_requests = 0
         self.per_fixture_tokens: dict[str, int] = {}
         self.per_fixture_cost: dict[str, float] = {}
+        self.per_fixture_provider_requests: dict[str, int] = {}
+        self.max_input_bound_by_fixture: dict[str, int] = {}
+        self.blocked_requests_by_reason: dict[str, int] = {}
         self.current_fixture = ""
 
     def select_fixture(self, fixture_id: str) -> None:
         self.current_fixture = fixture_id
         self.per_fixture_tokens.setdefault(fixture_id, 0)
         self.per_fixture_cost.setdefault(fixture_id, 0.0)
+        self.per_fixture_provider_requests.setdefault(fixture_id, 0)
+        self.max_input_bound_by_fixture.setdefault(fixture_id, 0)
+
+    def _block(self, reason: str, message: str) -> None:
+        self.blocked_requests_by_reason[reason] = (
+            self.blocked_requests_by_reason.get(reason, 0) + 1
+        )
+        raise ModelClientError(message)
 
     def complete(
         self,
@@ -79,13 +90,17 @@ class BudgetedModel:
             "tools": [tool.model_dump() for tool in tools],
         }
         input_bound = _input_token_upper_bound(request)
+        self.max_input_bound_by_fixture[self.current_fixture] = max(
+            self.max_input_bound_by_fixture[self.current_fixture], input_bound
+        )
         request_reserve = input_bound * INPUT_CNY_PER_TOKEN + output_limit * OUTPUT_CNY_PER_TOKEN
         fixture_tokens = self.per_fixture_tokens[self.current_fixture]
         if fixture_tokens + input_bound + output_limit > MAX_TOKENS_PER_FIXTURE:
-            raise ModelClientError("CP12 per-fixture token cap reached; request was not sent")
+            self._block("fixture_token_cap", "CP12 per-fixture token cap reached; request was not sent")
         if self.total_cost_cny + request_reserve > self.cap_cny:
-            raise ModelClientError("CP12 CNY budget cap reached; request was not sent")
+            self._block("run_cost_cap", "CP12 CNY budget cap reached; request was not sent")
         self.provider_requests += 1
+        self.per_fixture_provider_requests[self.current_fixture] += 1
         reply = self.client.complete(
             messages, tools, max_completion_tokens=max_completion_tokens
         )
@@ -259,16 +274,22 @@ def run(output: Path, dotenv: Path) -> dict:
                 "failure_type": result.failure_type,
                 "steps": result.steps,
                 "tokens": result.tokens,
+            "provider_requests": model.per_fixture_provider_requests[fixture_id],
+            "max_input_token_upper_bound": model.max_input_bound_by_fixture[fixture_id],
                 "elapsed_ms": round((time.perf_counter() - started) * 1000),
                 "suggest_tests_elapsed_ms": suggest_ms,
                 "patch_sha256": hashlib.sha256(result.diff.encode()).hexdigest() if result.diff else None,
                 "tool_names": tool_names,
                 "cost_cny_estimate": round(model.per_fixture_cost[fixture_id], 8),
             })
+    failed_fixtures = sum(item["agent_status"] == "failed" for item in rows)
+    status = "failed_before_model_calls" if model.provider_requests == 0 else (
+        "completed_with_failures" if failed_fixtures else "completed"
+    )
     report = {
         "schema_version": 1,
         "suite_id": manifest["suite_id"],
-        "status": "completed",
+        "status": status,
         "source_commit": subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT,
                                          check=True, capture_output=True, text=True).stdout.strip(),
         "manifest_sha256": manifest_sha,
@@ -282,6 +303,7 @@ def run(output: Path, dotenv: Path) -> dict:
             sum(item["post_repair_tests_passed"] for item in rows) / len(rows), 4),
         "model": config.model,
         "model_calls": model.provider_requests,
+        "blocked_requests_by_reason": model.blocked_requests_by_reason,
         "input_tokens": model.total_input_tokens,
         "output_tokens": model.total_output_tokens,
         "estimated_cost_cny": round(model.total_cost_cny, 8),
