@@ -1,0 +1,108 @@
+from types import SimpleNamespace
+
+import pytest
+
+from codepilot.model import ModelClientError
+from codepilot.config import ModelConfig
+from codepilot.schemas import ChatMessage, ModelReply
+from scripts import run_cp12_real_model as runner
+from scripts.run_cp12_real_model import BudgetedModel, MAX_TOKENS_PER_FIXTURE
+
+
+class FakeClient:
+    def __init__(self, *, reply=None):
+        self.config = SimpleNamespace(max_completion_tokens=512)
+        self.reply = reply or ModelReply(input_tokens=100, output_tokens=20)
+        self.calls = 0
+
+    def complete(self, messages, tools=(), *, max_completion_tokens=None):
+        self.calls += 1
+        return self.reply
+
+
+def test_budgeted_model_blocks_request_that_cannot_fit_fixture_token_cap():
+    client = FakeClient()
+    model = BudgetedModel(client)
+    model.select_fixture("synthetic-01-example")
+    model.per_fixture_tokens["synthetic-01-example"] = MAX_TOKENS_PER_FIXTURE
+
+    with pytest.raises(ModelClientError, match="per-fixture token cap"):
+        model.complete([ChatMessage(role="user", content="repair")])
+
+    assert client.calls == 0
+    assert model.provider_requests == 0
+
+
+def test_budgeted_model_stops_before_exceeding_cny_cap():
+    client = FakeClient()
+    model = BudgetedModel(client, cap_cny=0.0001)
+    model.select_fixture("synthetic-01-example")
+
+    with pytest.raises(ModelClientError, match="CNY budget cap"):
+        model.complete([ChatMessage(role="user", content="repair")])
+
+    assert client.calls == 0
+    assert model.provider_requests == 0
+
+
+def test_budgeted_model_tracks_actual_usage_without_saving_input_text():
+    client = FakeClient(reply=ModelReply(input_tokens=100, output_tokens=20))
+    model = BudgetedModel(client)
+    model.select_fixture("synthetic-01-example")
+    model.complete([ChatMessage(role="user", content="synthetic sentinel text")])
+
+    assert model.provider_requests == 1
+    assert model.total_input_tokens == 100
+    assert model.total_output_tokens == 20
+    assert model.total_cost_cny == pytest.approx(0.000405)
+    assert "synthetic sentinel text" not in repr(model.__dict__)
+
+
+def test_live_balance_reads_only_cny_and_uses_approved_endpoint(monkeypatch):
+    config = ModelConfig(model="deepseek-v4-flash", api_key="test-secret",
+                         base_url="https://api.deepseek.com")
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self):
+            return b'{"is_available":true,"balance_infos":[{"currency":"CNY","total_balance":"28.87"}]}'
+
+    seen = {}
+
+    def fake_urlopen(request, timeout):
+        seen["url"] = request.full_url
+        seen["authorization"] = request.get_header("Authorization")
+        seen["timeout"] = timeout
+        return Response()
+
+    monkeypatch.setattr(runner.urllib.request, "urlopen", fake_urlopen)
+
+    assert runner.check_provider_balance(config) == 28.87
+    assert seen == {
+        "url": "https://api.deepseek.com/user/balance",
+        "authorization": "Bearer test-secret",
+        "timeout": 15,
+    }
+
+
+def test_live_balance_fails_closed_for_unapproved_provider(monkeypatch):
+    config = ModelConfig(model="gpt-test", api_key="test-secret",
+                         base_url="https://api.example.com")
+    called = False
+
+    def unexpected_urlopen(*_args, **_kwargs):
+        nonlocal called
+        called = True
+        raise AssertionError("network should not be called")
+
+    monkeypatch.setattr(runner.urllib.request, "urlopen", unexpected_urlopen)
+
+    with pytest.raises(ValueError, match="approved DeepSeek API host"):
+        runner.check_provider_balance(config)
+
+    assert not called
