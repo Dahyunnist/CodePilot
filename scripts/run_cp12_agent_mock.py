@@ -31,6 +31,12 @@ GOLD_ROOT = DATASET / "private_gold"
 _FIXTURE_ID = re.compile(r"^synthetic-[0-9]{2}-[a-z0-9-]+$")
 
 
+class PreflightFailure(Exception):
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
 def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -47,21 +53,38 @@ def _safe_input(relative: object) -> Path:
 
 
 def _manifest() -> tuple[dict, str]:
-    raw = MANIFEST.read_bytes()
-    manifest = json.loads(raw)
+    try:
+        raw = MANIFEST.read_bytes()
+    except FileNotFoundError as exc:
+        raise PreflightFailure("manifest_missing") from exc
+    except OSError as exc:
+        raise PreflightFailure("manifest_unreadable") from exc
+    try:
+        manifest = json.loads(raw)
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise PreflightFailure("manifest_invalid") from exc
     rows = manifest.get("fixtures")
     if (manifest.get("synthetic_only") is not True or manifest.get("blind") is not False
             or manifest.get("fixture_count") != 12 or not isinstance(rows, list) or len(rows) != 12):
-        raise ValueError("CP12 manifest contract mismatch")
+        raise PreflightFailure("manifest_contract_invalid")
     ids = [row.get("fixture_id") for row in rows if isinstance(row, dict)]
     if len(ids) != 12 or len(set(ids)) != 12 or any(not _FIXTURE_ID.fullmatch(str(i)) for i in ids):
-        raise ValueError("CP12 fixture IDs are invalid")
+        raise PreflightFailure("fixture_ids_invalid")
     for row in rows:
         for path_key, hash_key in (("issue_path", "issue_sha256"), ("source_path", "source_sha256"),
                                    ("tests_path", "tests_sha256")):
-            target = _safe_input(row.get(path_key))
-            if _sha(target.read_bytes()) != row.get(hash_key):
-                raise ValueError(f"frozen input hash mismatch: {row['fixture_id']}:{hash_key}")
+            try:
+                target = _safe_input(row.get(path_key))
+            except FileNotFoundError as exc:
+                raise PreflightFailure("fixture_input_missing") from exc
+            except (OSError, ValueError) as exc:
+                raise PreflightFailure("fixture_path_invalid") from exc
+            try:
+                raw_input = target.read_bytes()
+            except OSError as exc:
+                raise PreflightFailure("fixture_input_unreadable") from exc
+            if _sha(raw_input) != row.get(hash_key):
+                raise PreflightFailure("fixture_input_hash_mismatch")
     return manifest, _sha(raw)
 
 
@@ -108,7 +131,44 @@ def _run_tests(repo: Path) -> int:
 
 
 def run(output: Path) -> dict:
-    manifest, manifest_sha = _manifest()
+    try:
+        manifest, manifest_sha = _manifest()
+        oracles = {}
+        for record in manifest["fixtures"]:
+            fixture_id = record["fixture_id"]
+            gold = GOLD_ROOT / fixture_id / "solution.py"
+            if gold.is_symlink() or not gold.is_file():
+                raise PreflightFailure("manual_oracle_missing")
+            try:
+                oracle = gold.read_text(encoding="utf-8")
+                source = _safe_input(record["source_path"]).read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError) as exc:
+                raise PreflightFailure("manual_oracle_unreadable") from exc
+            if not oracle.strip() or oracle == source:
+                raise PreflightFailure("manual_oracle_invalid")
+            oracles[fixture_id] = oracle
+    except PreflightFailure as exc:
+        report = {
+            "schema_version": 1,
+            "suite_id": "codepilot-cp12-agent-scripted-oracle-v1",
+            "status": "blocked",
+            "blocker_code": exc.code,
+            "evidence_kind": "scripted_oracle",
+            "synthetic_only": True,
+            "blind": False,
+            "fixture_count": 0,
+            "cases": [],
+            "model_calls": 0,
+            "network_calls": 0,
+            "real_model_metrics": None,
+            "cost_usd": None,
+            "sample_boundary": "No fixture execution occurred because local preflight was blocked.",
+        }
+        if output.exists():
+            raise FileExistsError(f"refusing to overwrite report: {output}")
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        return report
     root_temp = ROOT / ".tmp"
     root_temp.mkdir(exist_ok=True)
     rows = []
@@ -120,12 +180,7 @@ def run(output: Path) -> dict:
             source = _safe_input(record["source_path"]).read_text(encoding="utf-8")
             tests = _safe_input(record["tests_path"])
             issue = _safe_input(record["issue_path"]).read_text(encoding="utf-8")
-            gold = GOLD_ROOT / fixture_id / "solution.py"
-            if gold.is_symlink() or not gold.is_file():
-                raise ValueError(f"local manual oracle missing: {fixture_id}")
-            oracle = gold.read_text(encoding="utf-8")
-            if not oracle.strip() or oracle == source:
-                raise ValueError(f"invalid local manual oracle: {fixture_id}")
+            oracle = oracles[fixture_id]
 
             repo = run_root / f"repo-{fixture_id}"
             shutil.copytree(public_root, repo)
@@ -181,6 +236,7 @@ def run(output: Path) -> dict:
     report = {
         "schema_version": 1,
         "suite_id": manifest["suite_id"],
+        "status": "completed",
         "manifest_sha256": manifest_sha,
         "evidence_kind": "scripted_oracle",
         "synthetic_only": True,
@@ -207,10 +263,12 @@ def main() -> int:
     parser.add_argument("--output", type=Path, default=ROOT / "reports/cp12-agent-scripted-oracle-2026-12-01.json")
     args = parser.parse_args()
     report = run(args.output.resolve())
-    print(json.dumps({key: report[key] for key in (
-        "suite_id", "evidence_kind", "fixture_count", "baseline_failures",
+    print(json.dumps({key: report.get(key) for key in (
+        "suite_id", "status", "blocker_code", "evidence_kind", "fixture_count", "baseline_failures",
         "scripted_oracle_agent_passes", "model_calls", "network_calls", "real_model_metrics")},
         ensure_ascii=False))
+    if report["status"] == "blocked":
+        return 2
     return 0 if report["fixture_count"] == 12 else 1
 
 

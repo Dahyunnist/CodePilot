@@ -13,12 +13,14 @@
 
 ## 当前 runner 的 blocked 行为
 
-`run_cp12_agent_mock.py` 只用于本地 scripted oracle；fixture/hash/gold 缺失时抛错，不会输出结构化 blocked 报告。通用 `evals/live_fixture_preflight.py` 会返回 `blocked` JSON，固定 `model_calls=0`。当前没有一条真实 live run 记录可声称完成。
+`run_cp12_agent_mock.py` 只用于本地 scripted oracle。现在会在执行前完整校验 manifest、12 个 fixture 输入和 12 份本地人工 oracle；缺失或哈希错误时输出不含路径、题目或 gold 的 `blocked` JSON，CLI 返回码为 2，样本执行数为 0。定向测试覆盖缺 manifest、缺 oracle 与 CLI 返回码。通用 `evals/live_fixture_preflight.py` 仍独立校验 live 条件；这项修复不提供 live runner、预算证明或真实模型结果。
 
 ## 离线复核
 
 ```powershell
-python -m pytest tests/test_live_fixture_preflight.py tests/test_cp12_synthetic_harness.py -q -p no:cacheprovider
+python -m pytest tests/test_cp12_agent_mock_preflight.py tests/test_live_fixture_preflight.py tests/test_cp12_synthetic_harness.py -q -p no:cacheprovider
 ```
+
+本次 11 项测试通过；没有模型或网络调用。已存在的 12 题报告仍标为 scripted-oracle、非盲；它不是模型评估。
 
 恢复 live 评测前禁止把历史 token/费用外推为当前余额；不得将公开 oracle 或 scripted Agent 结果计入真实模型准确率。
