@@ -167,12 +167,19 @@ def test_budget_timeline_exports_numeric_allowlist_only():
 def test_budget_timeline_drops_malformed_nonfinite_negative_and_nonmonotonic_events():
     events = [
         {"event": "model_budget_reserved", "step": 1, "estimated_input_tokens": 1, "max_completion_tokens": 1, "remaining_tokens": 2},
-        {"event": "model_budget_reserved", "step": 1, "estimated_input_tokens": 2, "max_completion_tokens": 2, "remaining_tokens": 2},
         {"event": "model_budget_reserved", "step": 2, "estimated_input_tokens": -1, "max_completion_tokens": 2, "remaining_tokens": 2},
         {"event": "model_budget_reserved", "step": 3, "estimated_input_tokens": float("nan"), "max_completion_tokens": 2, "remaining_tokens": 2},
         {"event": "model_budget_reserved", "step": "4", "estimated_input_tokens": 1, "max_completion_tokens": 2, "remaining_tokens": 2},
     ]
     assert len(runner.export_budget_timeline(events)) == 1
+
+
+@pytest.mark.parametrize("steps", [[1, 1], [2, 1]])
+def test_budget_timeline_fails_closed_on_duplicate_or_out_of_order_steps(steps):
+    events = [{"event": "model_budget_reserved", "step": step,
+               "estimated_input_tokens": 1, "max_completion_tokens": 2,
+               "remaining_tokens": 3} for step in steps]
+    assert runner.export_budget_timeline(events) == []
 
 
 def test_live_balance_fails_closed_for_unapproved_provider(monkeypatch):

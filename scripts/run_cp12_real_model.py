@@ -78,6 +78,8 @@ def export_budget_timeline(events) -> list[dict]:
     """Export budget numbers only; discard all other event fields."""
     reservations = {}
     actuals = {}
+    previous_reserved_step = 0
+    invalid_timeline = False
     for event in events:
         if not isinstance(event, dict):
             continue
@@ -93,6 +95,10 @@ def export_budget_timeline(events) -> list[dict]:
             if any(type(value) not in (int, float) or not math.isfinite(value) or value < 0
                    for value in values):
                 continue
+            if step <= previous_reserved_step or step in reservations:
+                invalid_timeline = True
+                continue
+            previous_reserved_step = step
             reservations[step] = {
                 "step": step,
                 "estimated_input_tokens": input_tokens,
@@ -109,10 +115,10 @@ def export_budget_timeline(events) -> list[dict]:
             actuals[step] = {"actual_input_tokens": input_tokens,
                              "actual_output_tokens": output_tokens}
 
+    if invalid_timeline:
+        return []
     rows = []
     for step in sorted(reservations):
-        if rows and step <= rows[-1]["step"]:
-            continue
         rows.append({**reservations[step], **actuals.get(step, {
             "actual_input_tokens": None, "actual_output_tokens": None,
         })})
@@ -362,6 +368,7 @@ def run(output: Path, dotenv: Path) -> dict:
             suggest_ms = sum(item.duration_ms for item in result.tool_results
                              if item.tool_name == "suggest_tests")
             elapsed_ms = round((time.perf_counter() - started) * 1000)
+            budget_timeline = export_budget_timeline(trace.events)
             rows.append({
                 "fixture_id": fixture_id,
                 "category": row["category"],
@@ -377,8 +384,8 @@ def run(output: Path, dotenv: Path) -> dict:
             "max_input_token_upper_bound": model.max_input_bound_by_fixture[fixture_id],
                 "elapsed_ms": elapsed_ms,
                 "budget_diagnostics": _budget_diagnostics(task, result, elapsed_ms),
-                "budget_timeline_status": "captured" if trace.events else "unavailable",
-                "budget_timeline": export_budget_timeline(trace.events),
+                "budget_timeline_status": "captured" if budget_timeline else "unavailable",
+                "budget_timeline": budget_timeline,
                 "suggest_tests_elapsed_ms": suggest_ms,
                 "patch_sha256": hashlib.sha256(result.diff.encode()).hexdigest() if result.diff else None,
                 "tool_names": tool_names,
