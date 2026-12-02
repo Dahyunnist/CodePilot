@@ -90,3 +90,7 @@ CP-2 真实模型与 baseline 评测仍被项目级用量、余额和完整预�
 此结果只验证 Agent 工具链能按预设步骤执行补丁并验证测试，不衡量模型修复能力、成功率、费用或耗时。题目公开，运行使用本地人工 oracle，故不是盲测。`evals/synthetic_cp12/private_gold/` 被 Git 忽略；运行者须自行准备对应 oracle 文件，不能提交或上传 gold。真实模型基线仍受预算核对和独立盲题缺失阻塞。
 
 2026-12-02 在安全发布分支复跑同一冻结集：12/12 基线测试失败，12/12 scripted-oracle Agent 修复通过；84 次固定 provider 响应，模型/网络调用 0。脱敏汇总绑定源码 SHA `40d4b6e` 与 manifest 哈希；原始逐题产物和工作区只保存在本地 `.tmp/`。这仍是公开合成校准，不是模型准确率或盲测。详见[复跑记录](docs/learning/cp12-scripted-run-2026-12-02.md)和[聚合报告](reports/cp12-scripted-summary-2026-12-02.json)。
+
+## CP12 真实模型运行（未通过）
+
+2026-12-02 对同一 12 道公开合成题运行真实模型：12/12 基线失败；51 次请求；估算 ¥0.366795。修复后 fixture 测试 11/12 通过，但 Agent 11/12 以 `budget_exceeded` 结束、1/12 测试失败；正常完成为 0/12。不得把 91.67% 测试通过率写成 Agent 修复成功率。技能配置上限为 18,000 tokens，运行器上限为 36,000；运行状态记录值低于技能上限，不能据此认定根因。坏例测试输出/补丁正文未保存，根因仍未确认。详见[失败分析](docs/learning/cp12-real-model-failure-analysis-2026-12-02.md)、[逐题 CSV](reports/eval_results_cp12_real_model_2026-12-02.csv)和[脱敏 JSON](reports/cp12-real-model-summary-2026-12-02.json)。原始报告与余额信息不提交。

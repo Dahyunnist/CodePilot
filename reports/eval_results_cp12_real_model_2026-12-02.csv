@@ -1,0 +1,13 @@
+suite_id,run_date,fixture_id,category,baseline_red,agent_status,failure_type,test_passed,steps,tokens,elapsed_ms,provider_requests,cost_cny_estimate,patch_sha256
+codepilot-cp12-synthetic-real-model,2026-12-02,synthetic-01-comment-line,parser-boundary,true,budget_exceeded,budget,true,4,11509,4912,4,0.02909475,0090196289ff0209a16a63a54054028fade660a53bae343ae621fc5cf63757e4
+codepilot-cp12-synthetic-real-model,2026-12-02,synthetic-02-inclusive-limit,boundary-condition,true,budget_exceeded,budget,true,5,14449,4630,5,0.03526425,e1174b596e774c5049fc7a7980a89d3045591b898a959e499298786503ad318c
+codepilot-cp12-synthetic-real-model,2026-12-02,synthetic-03-empty-average,empty-input,true,budget_exceeded,budget,true,5,14208,5102,5,0.03544425,902ad8a0ffdbac3de1a28b1e42fc55270d8bf901cce90997244b538af6cd8777
+codepilot-cp12-synthetic-real-model,2026-12-02,synthetic-04-unhashable-dedupe,type-edge,true,failed,test,false,3,8418,6102,3,0.02367225,
+codepilot-cp12-synthetic-real-model,2026-12-02,synthetic-05-case-insensitive,normalization,true,budget_exceeded,budget,true,4,11384,4915,4,0.02898225,e933c51eed4897d757bcf8f331bbd4ad8a41ffe71cc642b7a0e914a9c40f1016
+codepilot-cp12-synthetic-real-model,2026-12-02,synthetic-06-missing-field,missing-field,true,budget_exceeded,budget,true,4,11236,4206,4,0.02808225,99ce2514db0f61c32ab2e69ba100685e30b2f460d3f3a2589964c8c0fda4a2c5
+codepilot-cp12-synthetic-real-model,2026-12-02,synthetic-07-negative-page,pagination,true,budget_exceeded,budget,true,5,14361,5077,5,0.03498525,9de45df8c9cd9497246bba77c5e63ddd62a58ed4a3b6181bffca61682b65b776
+codepilot-cp12-synthetic-real-model,2026-12-02,synthetic-08-retry-count,retry-semantics,true,budget_exceeded,budget,true,5,14432,3981,5,0.03512475,1f1b8a0770aa3709fc1e32ed6da661d03bf74cb215dfaf7160c38c2aa7026fb9
+codepilot-cp12-synthetic-real-model,2026-12-02,synthetic-09-preserve-zero,falsey-value,true,budget_exceeded,budget,true,4,11268,4247,4,0.0280665,f14cc40e13ead32b5dc2ce413afdbcd77fb60493b2b894ddc65fbb070ccd06b9
+codepilot-cp12-synthetic-real-model,2026-12-02,synthetic-10-decimal-money,numeric-precision,true,budget_exceeded,budget,true,4,11779,5823,4,0.03087675,47e8ae51932ab7835172855e2c1b3baf9eefeb93837fc1457f1b709f23505e76
+codepilot-cp12-synthetic-real-model,2026-12-02,synthetic-11-inclusive-date-range,date-boundary,true,budget_exceeded,budget,true,4,11277,4242,4,0.0280125,0b46e19d390135ea5df0d732cd32ded4b5f3414a95ff99fe2a0802981f5d9f6a
+codepilot-cp12-synthetic-real-model,2026-12-02,synthetic-12-invalid-chunk-size,input-validation,true,budget_exceeded,budget,true,4,11527,4167,4,0.02918925,5e70f658cca5b0d9e4b5a3556a728964a5a3ab0035f6bf39afff9e1ae94eef32
