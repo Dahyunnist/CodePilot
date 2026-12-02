@@ -27,6 +27,7 @@ from codepilot.agent import Agent
 from codepilot.config import ModelConfig
 from codepilot.model import ModelClient, ModelClientError, _input_token_upper_bound
 from codepilot.schemas import ChatMessage, ModelReply, Task
+from codepilot.skills import get_skill
 from codepilot.tools.registry import ToolRegistry
 from codepilot.workspace import WorkspaceManager
 
@@ -44,6 +45,32 @@ MAX_CNY_PER_TOKEN = max(INPUT_CNY_PER_TOKEN, OUTPUT_CNY_PER_TOKEN)
 FIXTURE_RESERVE_CNY = MAX_TOKENS_PER_FIXTURE * MAX_CNY_PER_TOKEN
 TOTAL_RESERVE_CNY = FIXTURE_RESERVE_CNY * 12
 ALLOWED_MODELS = {"deepseek-flash", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp"}
+
+
+def _budget_diagnostics(task: Task, result, elapsed_ms: int) -> dict:
+    """Return numeric budget fields only; never persist prompts or tool output."""
+    skill = get_skill(task.skill_id)
+    effective_tokens = task.max_total_tokens
+    if skill and effective_tokens is not None:
+        effective_tokens = min(effective_tokens, skill.max_total_tokens)
+    test_attempts = sum(
+        item.tool_name in {"run_tests", "run_selected_tests"}
+        for item in result.tool_results
+    )
+    return {
+        "caps": {
+            "max_total_tokens_effective": effective_tokens,
+            "max_elapsed_seconds": task.max_elapsed_seconds,
+            "max_steps": task.max_steps,
+            "max_test_attempts": task.max_test_attempts,
+        },
+        "observed": {
+            "tokens": result.tokens,
+            "elapsed_ms": elapsed_ms,
+            "steps": result.steps,
+            "test_attempts": test_attempts,
+        },
+    }
 
 
 class BudgetedModel:
@@ -263,6 +290,7 @@ def run(output: Path, dotenv: Path) -> dict:
             tool_names = [item.tool_name for item in result.tool_results]
             suggest_ms = sum(item.duration_ms for item in result.tool_results
                              if item.tool_name == "suggest_tests")
+            elapsed_ms = round((time.perf_counter() - started) * 1000)
             rows.append({
                 "fixture_id": fixture_id,
                 "category": row["category"],
@@ -276,7 +304,8 @@ def run(output: Path, dotenv: Path) -> dict:
                 "tokens": result.tokens,
             "provider_requests": model.per_fixture_provider_requests[fixture_id],
             "max_input_token_upper_bound": model.max_input_bound_by_fixture[fixture_id],
-                "elapsed_ms": round((time.perf_counter() - started) * 1000),
+                "elapsed_ms": elapsed_ms,
+                "budget_diagnostics": _budget_diagnostics(task, result, elapsed_ms),
                 "suggest_tests_elapsed_ms": suggest_ms,
                 "patch_sha256": hashlib.sha256(result.diff.encode()).hexdigest() if result.diff else None,
                 "tool_names": tool_names,

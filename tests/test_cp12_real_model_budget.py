@@ -7,6 +7,7 @@ from codepilot.config import ModelConfig
 from codepilot.schemas import ChatMessage, ModelReply
 from scripts import run_cp12_real_model as runner
 from scripts.run_cp12_real_model import BudgetedModel, MAX_TOKENS_PER_FIXTURE
+from codepilot.schemas import Task
 
 
 class FakeClient:
@@ -100,6 +101,46 @@ def test_live_balance_reads_only_cny_and_uses_approved_endpoint(monkeypatch):
         "authorization": "Bearer test-secret",
         "timeout": 15,
     }
+
+
+def test_budget_diagnostics_report_effective_caps_without_content():
+    task = Task(
+        repo_path="E:/synthetic",
+        instruction="synthetic task",
+        test_command=["python", "-m", "pytest"],
+        skill_id="pytest-failure-triage",
+        max_steps=10,
+        max_test_attempts=3,
+        max_elapsed_seconds=180,
+        max_total_tokens=36_000,
+    )
+    result = SimpleNamespace(
+        tokens=14_000,
+        steps=4,
+        tool_results=[
+            SimpleNamespace(tool_name="run_tests"),
+            SimpleNamespace(tool_name="read_file"),
+        ],
+    )
+
+    diagnostics = runner._budget_diagnostics(task, result, elapsed_ms=5_000)
+
+    assert diagnostics == {
+        "caps": {
+            "max_total_tokens_effective": 18_000,
+            "max_elapsed_seconds": 180,
+            "max_steps": 10,
+            "max_test_attempts": 3,
+        },
+        "observed": {
+            "tokens": 14_000,
+            "elapsed_ms": 5_000,
+            "steps": 4,
+            "test_attempts": 1,
+        },
+    }
+    assert not ({"instruction", "prompt", "output", "patch", "stdout"} &
+                set(diagnostics))
 
 
 def test_live_balance_fails_closed_for_unapproved_provider(monkeypatch):
