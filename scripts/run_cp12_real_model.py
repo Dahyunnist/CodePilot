@@ -10,6 +10,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -35,6 +36,7 @@ from codepilot.workspace import WorkspaceManager
 DATASET = ROOT / "evals" / "synthetic_cp12"
 MANIFEST = DATASET / "manifest.json"
 CAP_CNY = 10.0
+BUDGET_LEDGER = ROOT / "reports" / "cp12-budget-ledger.local.json"
 MAX_TOKENS_PER_FIXTURE = 36_000
 # Conservative CNY rates from current DeepSeek Flash list prices, converted at
 # ¥7.5 per USD. Cached-input discounts are intentionally ignored.
@@ -46,6 +48,43 @@ MAX_CNY_PER_TOKEN = max(INPUT_CNY_PER_TOKEN, OUTPUT_CNY_PER_TOKEN)
 FIXTURE_RESERVE_CNY = MAX_TOKENS_PER_FIXTURE * MAX_CNY_PER_TOKEN
 TOTAL_RESERVE_CNY = FIXTURE_RESERVE_CNY * 12
 ALLOWED_MODELS = {"deepseek-flash", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp"}
+
+
+def load_budget_ledger(path: Path = BUDGET_LEDGER) -> dict:
+    """Validate sanitized historical spend and reserve only remaining cap."""
+    ledger = json.loads(path.read_text(encoding="utf-8"))
+    if ledger.get("schema_version") != 1 or ledger.get("currency") != "CNY":
+        raise ValueError("CP12 budget ledger schema is invalid")
+    if ledger.get("project_cap_cny") != CAP_CNY:
+        raise ValueError("CP12 project cap differs from the reviewed ledger")
+    sources = ledger.get("sources")
+    if not isinstance(sources, list) or len(sources) != 2:
+        raise ValueError("CP12 ledger must bind both historical spend sources")
+    for source in sources:
+        if not isinstance(source, dict) or not re.fullmatch(r"[0-9a-f]{64}",
+                                                            str(source.get("sha256", ""))):
+            raise ValueError("CP12 ledger source hash is invalid")
+    try:
+        historical = float(ledger["historical_spend_cny"])
+        previous_run = float(ledger["previous_cp12_run_cny"])
+        recorded_remaining = float(ledger["remaining_cap_cny"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError("CP12 ledger amounts are invalid") from exc
+    values = (historical, previous_run, recorded_remaining)
+    if any(not math.isfinite(value) or value < 0 for value in values):
+        raise ValueError("CP12 ledger amounts must be finite and nonnegative")
+    prior_spend = historical + previous_run
+    remaining = CAP_CNY - prior_spend
+    if not math.isclose(recorded_remaining, remaining, rel_tol=0, abs_tol=1e-8):
+        raise ValueError("CP12 ledger remaining cap does not match its source amounts")
+    if remaining <= 0 or TOTAL_RESERVE_CNY > remaining:
+        raise ValueError("CP12 full-run reserve exceeds remaining project cap")
+    return {
+        "historical_spend_cny": historical,
+        "previous_cp12_run_cny": previous_run,
+        "prior_spend_cny": prior_spend,
+        "remaining_cap_cny": remaining,
+    }
 
 
 def _budget_diagnostics(task: Task, result, elapsed_ms: int) -> dict:
@@ -218,12 +257,21 @@ class BudgetedModel:
         return reply
 
 
-def check_provider_balance(config: ModelConfig) -> float:
-    """Read live DeepSeek CNY balance without logging credentials or payload."""
+def check_provider_balance(config: ModelConfig,
+                           confirmed_balance_cny: float | None = None) -> float:
+    """Check DeepSeek CNY reserve using API or an explicit user-confirmed balance."""
     if config.model.casefold() not in ALLOWED_MODELS:
         raise ValueError("live CP12 evaluation requires an approved Flash model id")
     if not config.base_url or (urlsplit(config.base_url).hostname or "").casefold() != "api.deepseek.com":
         raise ValueError("live CP12 evaluation requires the approved DeepSeek API host")
+    if confirmed_balance_cny is not None:
+        try:
+            balance = float(confirmed_balance_cny)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("confirmed DeepSeek CNY balance is invalid") from exc
+        if not math.isfinite(balance) or balance < TOTAL_RESERVE_CNY:
+            raise ValueError("confirmed DeepSeek balance cannot cover CP12 full-run reserve")
+        return balance
     request = urllib.request.Request(
         "https://api.deepseek.com/user/balance",
         headers={"Authorization": f"Bearer {config.api_key.get_secret_value()}",
@@ -316,18 +364,17 @@ def _baseline(repo: Path) -> int:
     return result.returncode
 
 
-def run(output: Path, dotenv: Path) -> dict:
+def run(output: Path, dotenv: Path, ledger_path: Path = BUDGET_LEDGER,
+        confirmed_balance_cny: float | None = None) -> dict:
     if output.exists():
         raise FileExistsError("refusing to overwrite output report")
-    # Every fixture is bounded by MAX_TOKENS_PER_FIXTURE in BudgetedModel.
-    # Reserving the worst-priced rate for all 12 fixtures bounds the full run.
-    if TOTAL_RESERVE_CNY > CAP_CNY:
-        raise ValueError("CNY cap cannot cover full-run reserve")
+    # Historical spend consumes the same project cap as this run.
+    budget = load_budget_ledger(ledger_path)
     manifest, manifest_sha = _check_manifest()
     config = ModelConfig.from_env(dotenv)
-    balance_cny = check_provider_balance(config)
+    balance_cny = check_provider_balance(config, confirmed_balance_cny)
     client = ModelClient(config, max_input_tokens_per_request=24_000)
-    model = BudgetedModel(client)
+    model = BudgetedModel(client, cap_cny=budget["remaining_cap_cny"])
     rows = []
     (ROOT / ".tmp").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="cp12-real-model-", dir=ROOT / ".tmp") as temp_name:
@@ -417,8 +464,15 @@ def run(output: Path, dotenv: Path) -> dict:
         "output_tokens": model.total_output_tokens,
         "estimated_cost_cny": round(model.total_cost_cny, 8),
         "run_cap_cny": CAP_CNY,
-        "provider_balance_cny": balance_cny,
-        "provider_balance_source": "live_deepseek_balance_api",
+        "historical_spend_cny": round(budget["historical_spend_cny"], 8),
+        "previous_cp12_run_cny": round(budget["previous_cp12_run_cny"], 8),
+        "prior_spend_cny": round(budget["prior_spend_cny"], 8),
+        "remaining_run_cap_cny": round(budget["remaining_cap_cny"], 8),
+        "remaining_cap_after_run_cny": round(
+            budget["remaining_cap_cny"] - model.total_cost_cny, 8),
+        "provider_balance_sufficient_for_full_reserve": balance_cny >= TOTAL_RESERVE_CNY,
+        "provider_balance_source": ("user_confirmed" if confirmed_balance_cny is not None
+                                     else "live_deepseek_balance_api"),
         "worst_case_reserve_cny": round(TOTAL_RESERVE_CNY, 6),
         "cases": rows,
         "sample_boundary": "12 frozen public synthetic, non-blind fixtures. Test pass rate is not gold correctness or production generalization.",
@@ -433,9 +487,29 @@ def main() -> int:
     parser.add_argument("--dotenv", type=Path, default=Path(os.environ.get(
         "CODEPILOT_DOTENV", ROOT / ".env")))
     parser.add_argument("--output", type=Path, default=ROOT / "reports/cp12-live-model.json")
+    parser.add_argument("--preflight-only", action="store_true",
+                        help="validate ledger and provider reserve without model calls")
+    parser.add_argument("--confirmed-balance-cny", type=float,
+                        help="use a balance explicitly confirmed by the user when API preflight is blocked")
     args = parser.parse_args()
     try:
-        report = run(args.output.resolve(), args.dotenv.resolve())
+        if args.preflight_only:
+            budget = load_budget_ledger()
+            config = ModelConfig.from_env(args.dotenv.resolve())
+            check_provider_balance(config, args.confirmed_balance_cny)
+            print(json.dumps({
+                "status": "passed",
+                "project_cap_cny": CAP_CNY,
+                "prior_spend_cny": round(budget["prior_spend_cny"], 8),
+                "remaining_run_cap_cny": round(budget["remaining_cap_cny"], 8),
+                "full_run_reserve_cny": round(TOTAL_RESERVE_CNY, 6),
+                "balance_source": ("user_confirmed" if args.confirmed_balance_cny is not None
+                                   else "live_deepseek_balance_api"),
+                "model_calls": 0,
+            }, ensure_ascii=False))
+            return 0
+        report = run(args.output.resolve(), args.dotenv.resolve(),
+                     confirmed_balance_cny=args.confirmed_balance_cny)
     except Exception as exc:
         print(json.dumps({"status": "failed", "failure_type": type(exc).__name__,
                           "model_calls": getattr(locals().get("model"), "provider_requests", 0)},

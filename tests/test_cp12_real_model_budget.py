@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+import json
 
 import pytest
 
@@ -48,14 +49,67 @@ def test_budgeted_model_stops_before_exceeding_cny_cap():
     assert model.blocked_requests_by_reason == {"run_cost_cap": 1}
 
 
-def test_full_run_reserve_covers_worst_rate_for_all_fixtures():
+def test_full_run_reserve_covers_worst_rate_for_all_fixtures(tmp_path):
     assert runner.MAX_CNY_PER_TOKEN == max(
         runner.INPUT_CNY_PER_TOKEN, runner.OUTPUT_CNY_PER_TOKEN
     )
     assert runner.TOTAL_RESERVE_CNY == pytest.approx(
         12 * MAX_TOKENS_PER_FIXTURE * runner.MAX_CNY_PER_TOKEN
     )
-    assert runner.TOTAL_RESERVE_CNY <= runner.CAP_CNY
+    ledger = {
+        "schema_version": 1, "currency": "CNY", "project_cap_cny": 10.0,
+        "historical_spend_cny": 3.0, "previous_cp12_run_cny": 1.0,
+        "remaining_cap_cny": 6.0,
+        "sources": [{"sha256": "a" * 64}, {"sha256": "b" * 64}],
+    }
+    path = tmp_path / "ledger.json"
+    path.write_text(json.dumps(ledger), encoding="utf-8")
+    budget = runner.load_budget_ledger(path)
+    assert budget["remaining_cap_cny"] == pytest.approx(6.0)
+    assert runner.TOTAL_RESERVE_CNY <= budget["remaining_cap_cny"]
+
+
+def test_budget_ledger_rejects_remaining_cap_mismatch(tmp_path):
+    ledger = {
+        "schema_version": 1,
+        "currency": "CNY",
+        "project_cap_cny": 10.0,
+        "historical_spend_cny": 3.0,
+        "previous_cp12_run_cny": 1.0,
+        "remaining_cap_cny": 10.0,
+        "sources": [{"sha256": "a" * 64}, {"sha256": "b" * 64}],
+    }
+    path = tmp_path / "ledger.json"
+    path.write_text(json.dumps(ledger), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="remaining cap does not match"):
+        runner.load_budget_ledger(path)
+
+
+def test_preflight_only_reports_budget_gate_without_running_model(monkeypatch, capsys):
+    import json
+    import sys
+
+    monkeypatch.setattr(sys, "argv", ["run_cp12_real_model.py", "--preflight-only",
+                                      "--confirmed-balance-cny", "28.87"])
+    monkeypatch.setattr(runner.ModelConfig, "from_env", lambda _path: object())
+    monkeypatch.setattr(runner, "check_provider_balance", lambda _config, _balance=None: 28.87)
+    monkeypatch.setattr(runner, "load_budget_ledger", lambda: {
+        "prior_spend_cny": 4.0, "remaining_cap_cny": 6.0,
+    })
+    monkeypatch.setattr(runner, "run", lambda *_args, **_kwargs: pytest.fail("model run started"))
+
+    assert runner.main() == 0
+    output = json.loads(capsys.readouterr().out)
+    assert output == {
+        "status": "passed",
+        "project_cap_cny": 10.0,
+        "prior_spend_cny": 4.0,
+        "remaining_run_cap_cny": 6.0,
+        "full_run_reserve_cny": 3.888,
+        "balance_source": "user_confirmed",
+        "model_calls": 0,
+    }
 
 
 def test_budgeted_model_tracks_actual_usage_without_saving_input_text():
@@ -101,6 +155,20 @@ def test_live_balance_reads_only_cny_and_uses_approved_endpoint(monkeypatch):
         "authorization": "Bearer test-secret",
         "timeout": 15,
     }
+
+
+def test_user_confirmed_balance_covers_reserve_without_network(monkeypatch):
+    config = ModelConfig(model="deepseek-v4-flash", api_key="test-secret",
+                         base_url="https://api.deepseek.com")
+
+    def unexpected_urlopen(*_args, **_kwargs):
+        pytest.fail("confirmed balance must not make a provider request")
+
+    monkeypatch.setattr(runner.urllib.request, "urlopen", unexpected_urlopen)
+    assert runner.check_provider_balance(config, 28.87) == 28.87
+
+    with pytest.raises(ValueError, match="cannot cover CP12 full-run reserve"):
+        runner.check_provider_balance(config, 1.0)
 
 
 def test_budget_diagnostics_report_effective_caps_without_content():
