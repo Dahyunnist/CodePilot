@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-import subprocess
+import hashlib
 import re
 import shutil
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -60,7 +61,10 @@ class WorkspaceManager:
 
         try:
             completed = subprocess.run(
-                ["git", "clone", "--quiet", "--no-hardlinks", str(source), str(destination)],
+                [
+                    "git", "clone", "--quiet", "--local", "--no-hardlinks",
+                    str(source), str(destination),
+                ],
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -71,6 +75,15 @@ class WorkspaceManager:
             )
             if completed.returncode != 0:
                 raise WorkspaceError(completed.stderr.strip() or "git clone failed")
+
+            if _git_output(source, ["rev-parse", "HEAD"]) != source_commit:
+                raise WorkspaceError("source HEAD changed while preparing workspace")
+            if require_clean_source and _git_output(
+                source, ["status", "--porcelain", "--untracked-files=all"]
+            ):
+                raise WorkspaceError(
+                    "source repository changed while preparing workspace"
+                )
 
             commit = _git_output(destination, ["rev-parse", "HEAD"])
             if commit != source_commit:
@@ -83,9 +96,13 @@ class WorkspaceManager:
                 shutil.rmtree(destination)
             raise
 
-    def apply_changes(self, workspace: Workspace) -> bool:
+    def apply_changes(
+        self, workspace: Workspace, *, expected_patch_sha256: str
+    ) -> bool:
         """Apply a successful workspace diff to its unchanged, clean source repo."""
         source = workspace.source.resolve(strict=True)
+        if source != workspace.source.absolute():
+            raise WorkspaceError("source repository path changed during the agent run")
         if _git_output(source, ["rev-parse", "HEAD"]) != workspace.base_commit:
             raise WorkspaceError("source HEAD changed during the agent run")
         if _git_output(source, ["status", "--porcelain", "--untracked-files=all"]):
@@ -95,6 +112,8 @@ class WorkspaceManager:
             workspace.path,
             ["diff", "--binary", "--no-ext-diff", workspace.base_commit, "--"],
         )
+        if hashlib.sha256(patch).hexdigest() != expected_patch_sha256:
+            raise WorkspaceError("agent patch changed after approval or revalidation")
         if not patch:
             return False
 

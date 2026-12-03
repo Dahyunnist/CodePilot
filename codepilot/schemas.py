@@ -113,6 +113,8 @@ class Task(BaseModel):
     repo_path: Path
     instruction: str = Field(min_length=1)
     test_command: list[str] = Field(min_length=1)
+    baseline_test_observation: str | None = Field(default=None, max_length=3_000)
+    skill_id: str | None = Field(default=None, min_length=1, max_length=80)
     max_steps: int = Field(default=12, ge=1, le=50)
     max_test_attempts: int = Field(default=3, ge=1, le=20)
     max_elapsed_seconds: float = Field(default=300, gt=0)
@@ -132,6 +134,9 @@ class ToolResult(BaseModel):
     stderr: str = ""
     duration_ms: int = Field(default=0, ge=0)
     error_type: str | None = None
+    truncation_reason: str | None = None
+    original_chars: int | None = Field(default=None, ge=0)
+    retained_chars: int | None = Field(default=None, ge=0)
 
 
 AgentStatus = Literal[
@@ -142,6 +147,7 @@ AgentStatus = Literal[
     "budget_exceeded",
     "needs_approval",
     "needs_user_input",
+    "cancelled",
     "max_steps",
 ]
 
@@ -165,11 +171,11 @@ class AgentState(BaseModel):
 
     def transition(self, target: AgentStatus) -> None:
         allowed = {
-            "running": {"success", "failed", "timeout", "budget_exceeded", "needs_approval", "needs_user_input", "max_steps"},
+            "running": {"success", "failed", "timeout", "budget_exceeded", "needs_approval", "needs_user_input", "cancelled", "max_steps"},
             "needs_approval": {"running", "failed"},
             "needs_user_input": {"running", "failed"},
             "success": set(), "failed": set(), "timeout": set(),
-            "budget_exceeded": set(), "max_steps": set(),
+            "budget_exceeded": set(), "cancelled": set(), "max_steps": set(),
         }
         if target not in allowed[self.status]:
             raise ValueError(f"非法 Agent 状态转移：{self.status} -> {target}")
@@ -193,5 +199,6 @@ class RunResult(BaseModel):
     trace_file: Path | None = None
     report_file: Path | None = None
     workspace_path: Path | None = None
-    failure_type: Literal["model", "tool", "test", "policy", "budget"] | None = None
+    failure_type: Literal["model", "tool", "test", "policy", "budget", "cancelled"] | None = None
     error: str | None = None
+    model_failure_diagnostic: dict[str, Any] | None = None

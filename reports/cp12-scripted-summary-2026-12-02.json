@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "created_at_utc": "2026-12-02T06:06:42Z",
+  "suite_id": "cp12-synthetic-oracle-calibration-v1",
+  "status": "completed",
+  "source_identity": {
+    "git_sha": "40d4b6eb7dc9243d0f4d4662ef4230f9f24fe8f0",
+    "manifest_sha256": "d7b6d83eef90b3e2ac1fca7e69bedc12baf9e7ed6aa63e9aa737a423431bb729"
+  },
+  "evidence_kind": "scripted_oracle",
+  "synthetic_only": true,
+  "blind": false,
+  "fixture_count": 12,
+  "baseline_failures": 12,
+  "scripted_oracle_agent_passes": 12,
+  "scripted_provider_calls": 84,
+  "model_calls": 0,
+  "network_calls": 0,
+  "real_model_metrics": null,
+  "cost_usd": null,
+  "sample_boundary": "12 public synthetic fixtures; local manually authored oracle drives a scripted provider; not blind and not model accuracy."
+}
