@@ -84,7 +84,7 @@ SKILLS: dict[str, RepairSkill] = {
         allowed_tools=_READ_AND_PATCH | {"suggest_tests"},
         max_steps=10,
         max_test_attempts=3,
-        max_total_tokens=24_000,
+        max_total_tokens=32_000,
     ),
     "api-contract-check": RepairSkill(
         schema_version=1,

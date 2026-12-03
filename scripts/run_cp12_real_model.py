@@ -39,12 +39,12 @@ DATASET = ROOT / "evals" / "synthetic_cp12"
 MANIFEST = DATASET / "manifest.json"
 CAP_CNY = 30.0
 BUDGET_LEDGER = ROOT / "reports" / "cp12-budget-ledger.local.json"
-MAX_TOKENS_PER_FIXTURE = 36_000
+MAX_TOKENS_PER_FIXTURE = 48_000
 # Conservative CNY rates from current DeepSeek Flash list prices, converted at
 # ¥7.5 per USD. Cached-input discounts are intentionally ignored.
 INPUT_CNY_PER_TOKEN = 0.00000225
 OUTPUT_CNY_PER_TOKEN = 0.000009
-# A fixture's combined input + output is capped at 12,000 tokens. Reserve each
+# A fixture's combined input + output is capped at 48,000 tokens. Reserve each
 # token at the higher rate so the estimate remains conservative if prices move.
 MAX_CNY_PER_TOKEN = max(INPUT_CNY_PER_TOKEN, OUTPUT_CNY_PER_TOKEN)
 FIXTURE_RESERVE_CNY = MAX_TOKENS_PER_FIXTURE * MAX_CNY_PER_TOKEN
@@ -427,13 +427,14 @@ class BudgetedModel:
         self.per_fixture_provider_requests.setdefault(fixture_id, 0)
         self.max_input_bound_by_fixture.setdefault(fixture_id, 0)
 
-    def _block(self, reason: str, message: str) -> None:
+    def _block(self, reason: str, message: str, *, diagnostic: dict | None = None) -> None:
         self.blocked_requests_by_reason[reason] = (
             self.blocked_requests_by_reason.get(reason, 0) + 1
         )
         raise ModelClientError(message, diagnostic={
             "error_class": "BudgetedModel", "http_status": None,
             "retryable": False, "failure_reason_code": reason,
+            **(diagnostic or {}),
         })
 
     def complete(
@@ -455,7 +456,13 @@ class BudgetedModel:
         request_reserve = input_bound * INPUT_CNY_PER_TOKEN + output_limit * OUTPUT_CNY_PER_TOKEN
         fixture_tokens = self.per_fixture_tokens[self.current_fixture]
         if fixture_tokens + input_bound + output_limit > MAX_TOKENS_PER_FIXTURE:
-            self._block("fixture_token_cap", "CP12 per-fixture token cap reached; request was not sent")
+            self._block(
+                "fixture_token_cap", "CP12 per-fixture token cap reached; request was not sent",
+                diagnostic={"observed_fixture_tokens": fixture_tokens,
+                            "request_input_upper_bound": input_bound,
+                            "reserved_output_tokens": output_limit,
+                            "fixture_token_cap": MAX_TOKENS_PER_FIXTURE},
+            )
         if self.total_cost_cny + request_reserve > self.cap_cny:
             self._block("run_cost_cap", "CP12 CNY budget cap reached; request was not sent")
         self.provider_requests += 1

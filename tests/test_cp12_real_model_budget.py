@@ -70,7 +70,7 @@ def test_full_run_reserve_covers_worst_rate_for_all_fixtures(tmp_path):
 
 
 def test_selected_fixture_reserve_scales_to_frozen_subset_without_duplicate_ids():
-    assert runner.reserve_for_fixture_count(7) == pytest.approx(2.268)
+    assert runner.reserve_for_fixture_count(7) == pytest.approx(3.024)
     with pytest.raises(ValueError):
         runner.reserve_for_fixture_count(0)
     with pytest.raises(ValueError):
@@ -172,7 +172,7 @@ def test_cp12_uses_dedicated_bounded_skill_without_raising_general_cap():
     from codepilot.skills import get_skill
 
     skill = get_skill("synthetic-repair-eval")
-    assert skill.max_total_tokens == 24_000
+    assert skill.max_total_tokens == 32_000
     assert get_skill("pytest-failure-triage").max_total_tokens == 18_000
 
 
@@ -237,7 +237,7 @@ def test_preflight_only_reports_budget_gate_without_running_model(monkeypatch, c
         "prior_spend_cny": 4.0,
         "remaining_run_cap_cny": 26.0,
         "selected_fixture_count": 12,
-        "run_reserve_cny": 3.888,
+        "run_reserve_cny": 5.184,
         "balance_source": "user_confirmed",
         "model_calls": 0,
     }
@@ -311,7 +311,7 @@ def test_budget_diagnostics_report_effective_caps_without_content():
         max_steps=10,
         max_test_attempts=3,
         max_elapsed_seconds=180,
-        max_total_tokens=36_000,
+        max_total_tokens=48_000,
     )
     result = SimpleNamespace(
         tokens=14_000,
