@@ -32,6 +32,12 @@
 
 R6 逐题原因码：synthetic-01、02、03、04、06、07、10、11、12 均为 `model_request_error_unclassified`；现存报告不含安全可用的更细根因。synthetic-08 为 `request_and_finalization_reserve` 预算拦截。synthetic-05、09 Agent 正常完成。不得由这些白名单码推断 provider、prompt 或补丁原因。
 
+## R7（2026-12-03）
+
+按 ¥30 项目上限和 ¥3.888 单次预留重新运行同一冻结 12 题；余额预检通过。Agent 正常完成 4/12，7/12 模型请求错误仍为 `model_request_error_unclassified`，1/12 被 `request_and_finalization_reserve` 拦截。Fixture 测试 12/12 通过；这不等于 Agent 正常完成。共 72 次请求，估算 ¥0.524475；运行后项目预算余 ¥23.17510273。
+
+报告没有保存七次错误的原始正文或更细安全类别，因此不能回溯分类。没有重发这些已付问题。随后仅改运行器分类逻辑：若未来运行明确返回“上次模型请求中断，响应结果未知；为避免重复计费，未自动重发”，则记录 `model_response_state_uncertain_no_retry`。该修复不改变 R7 历史原因码；针对性测试 25 项通过。
+
 CP12 scripted-oracle 校准报告为 12/12 baseline fail、12/12 scripted Agent 流程通过、model/network calls 0、真实模型指标 null。它验证隔离 workspace、工具执行和测试闭环，不计真实模型成功率。
 
 ## 后续真实模型复跑
