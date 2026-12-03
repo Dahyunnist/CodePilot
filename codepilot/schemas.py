@@ -201,3 +201,4 @@ class RunResult(BaseModel):
     workspace_path: Path | None = None
     failure_type: Literal["model", "tool", "test", "policy", "budget", "cancelled"] | None = None
     error: str | None = None
+    model_failure_diagnostic: dict[str, Any] | None = None

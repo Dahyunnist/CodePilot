@@ -69,6 +69,14 @@ def test_full_run_reserve_covers_worst_rate_for_all_fixtures(tmp_path):
     assert runner.TOTAL_RESERVE_CNY <= budget["remaining_cap_cny"]
 
 
+def test_selected_fixture_reserve_scales_to_frozen_subset_without_duplicate_ids():
+    assert runner.reserve_for_fixture_count(7) == pytest.approx(2.268)
+    with pytest.raises(ValueError):
+        runner.reserve_for_fixture_count(0)
+    with pytest.raises(ValueError):
+        runner.reserve_for_fixture_count(13)
+
+
 def test_budget_ledger_rejects_remaining_cap_mismatch(tmp_path):
     ledger = {
         "schema_version": 1,
@@ -107,6 +115,26 @@ def test_pending_reservation_blocks_repeat_and_settlement_charges_actual_cost(tm
     budget = runner.load_budget_ledger(path)
     assert budget["completed_runs_cny"] == pytest.approx(0.25)
     assert budget["remaining_cap_cny"] == pytest.approx(25.75)
+
+
+def test_subset_run_reserves_only_selected_fixture_peak_cost(tmp_path):
+    ledger = {
+        "schema_version": 1, "currency": "CNY", "project_cap_cny": 30.0,
+        "historical_spend_cny": 27.5, "previous_cp12_run_cny": 0.0,
+        "remaining_cap_cny": 2.5,
+        "sources": [{"sha256": "a" * 64}, {"sha256": "b" * 64}],
+        "completed_runs": [], "pending_run": None,
+    }
+    path = tmp_path / "ledger.json"
+    path.write_text(json.dumps(ledger), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="selected-run reserve"):
+        runner.load_budget_ledger(path)
+    budget = runner.load_budget_ledger(path, required_reserve_cny=2.268)
+    assert budget["remaining_cap_cny"] == pytest.approx(2.5)
+    runner.reserve_budget_run(path, "subset", "subset.json", reserve_cny=2.268)
+    pending = json.loads(path.read_text(encoding="utf-8"))["pending_run"]
+    assert pending["reserve_cny"] == pytest.approx(2.268)
 
 
 def test_settlement_rejects_cost_above_reserved_amount(tmp_path):
@@ -170,8 +198,22 @@ def test_model_failure_diagnostic_keeps_class_and_status_but_drops_body_and_secr
                                    "https://host.invalid/path?token=do-not-store")
     diagnostic = runner._model_failure_diagnostic(result)
     assert diagnostic == {"error_class": "APIConnectionError", "http_status": 503,
+                          "retryable": None,
                           "failure_reason_code": "provider_server_error"}
     assert "do-not-store" not in str(diagnostic)
+
+
+def test_model_failure_diagnostic_prefers_structured_transport_metadata():
+    result = SimpleNamespace(
+        status="failed", failure_type="model", error="redacted",
+        model_failure_diagnostic={"error_class": "APITimeoutError", "http_status": 504,
+                                  "retryable": True},
+    )
+    assert runner._failure_reason_code(result) == "provider_timeout"
+    assert runner._model_failure_diagnostic(result) == {
+        "error_class": "APITimeoutError", "http_status": 504, "retryable": True,
+        "failure_reason_code": "provider_timeout",
+    }
 
 
 def test_preflight_only_reports_budget_gate_without_running_model(monkeypatch, capsys):
@@ -181,8 +223,8 @@ def test_preflight_only_reports_budget_gate_without_running_model(monkeypatch, c
     monkeypatch.setattr(sys, "argv", ["run_cp12_real_model.py", "--preflight-only",
                                       "--confirmed-balance-cny", "28.87"])
     monkeypatch.setattr(runner.ModelConfig, "from_env", lambda _path: object())
-    monkeypatch.setattr(runner, "check_provider_balance", lambda _config, _balance=None: 28.87)
-    monkeypatch.setattr(runner, "load_budget_ledger", lambda: {
+    monkeypatch.setattr(runner, "check_provider_balance", lambda *_args, **_kwargs: 28.87)
+    monkeypatch.setattr(runner, "load_budget_ledger", lambda *_args, **_kwargs: {
         "prior_spend_cny": 4.0, "remaining_cap_cny": 26.0,
     })
     monkeypatch.setattr(runner, "run", lambda *_args, **_kwargs: pytest.fail("model run started"))
@@ -194,7 +236,8 @@ def test_preflight_only_reports_budget_gate_without_running_model(monkeypatch, c
         "project_cap_cny": 30.0,
         "prior_spend_cny": 4.0,
         "remaining_run_cap_cny": 26.0,
-        "full_run_reserve_cny": 3.888,
+        "selected_fixture_count": 12,
+        "run_reserve_cny": 3.888,
         "balance_source": "user_confirmed",
         "model_calls": 0,
     }
@@ -255,7 +298,7 @@ def test_user_confirmed_balance_covers_reserve_without_network(monkeypatch):
     monkeypatch.setattr(runner.urllib.request, "urlopen", unexpected_urlopen)
     assert runner.check_provider_balance(config, 28.87) == 28.87
 
-    with pytest.raises(ValueError, match="cannot cover CP12 full-run reserve"):
+    with pytest.raises(ValueError, match="cannot cover selected CP12 reserve"):
         runner.check_provider_balance(config, 1.0)
 
 
@@ -345,7 +388,7 @@ def test_cli_validation_error_outputs_only_field_location_and_type(monkeypatch, 
     monkeypatch.setenv("LLM_API_KEY", "SECRET_SENTINEL")
     monkeypatch.setenv("LLM_TIMEOUT_SECONDS", "SECRET_SENTINEL")
     monkeypatch.setattr(sys, "argv", ["run_cp12_real_model.py", "--preflight-only"])
-    monkeypatch.setattr(runner, "load_budget_ledger", lambda: {})
+    monkeypatch.setattr(runner, "load_budget_ledger", lambda *_args, **_kwargs: {})
 
     assert runner.main() == 2
     captured = capsys.readouterr()

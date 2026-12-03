@@ -14,9 +14,11 @@ from codepilot.schemas import ChatMessage, ModelReply, ToolCall, ToolSpec
 class ModelClientError(RuntimeError):
     """Raised when a model request cannot be completed."""
 
-    def __init__(self, message: str, *, retryable: bool = False) -> None:
+    def __init__(self, message: str, *, retryable: bool = False,
+                 diagnostic: dict[str, Any] | None = None) -> None:
         super().__init__(message)
         self.retryable = retryable
+        self.diagnostic = diagnostic
 
 
 class ModelResponseError(ModelClientError):
@@ -83,7 +85,9 @@ class ModelClient:
             raise ModelClientError(
                 "request input upper bound "
                 f"({input_token_upper_bound}) exceeds hard limit "
-                f"({self.max_input_tokens_per_request}); request was not sent"
+                f"({self.max_input_tokens_per_request}); request was not sent",
+                diagnostic={"error_class": "InputLimitError", "http_status": None,
+                            "retryable": False, "failure_reason_code": "request_input_hard_limit"},
             )
 
         try:
@@ -104,7 +108,10 @@ class ModelClient:
             )
             raise ModelClientError(
                 f"model request failed ({type(exc).__name__}{status_text}): "
-                f"{message[:500]}", retryable=retryable
+                f"{message[:500]}", retryable=retryable,
+                diagnostic={"error_class": type(exc).__name__,
+                            "http_status": status if isinstance(status, int) else None,
+                            "retryable": retryable},
             ) from exc
 
         if not completion.choices:

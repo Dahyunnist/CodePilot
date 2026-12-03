@@ -221,6 +221,28 @@ def test_model_errors_include_provider_status_without_api_key() -> None:
 
     assert "HTTP 422" in str(error.value)
     assert "test-key" not in str(error.value)
+    assert error.value.diagnostic == {"error_class": "ProviderError", "http_status": 422,
+                                      "retryable": False}
+
+
+def test_model_error_diagnostic_excludes_provider_body_and_credentials():
+    class ProviderError(Exception):
+        status_code = 503
+
+    client = ModelClient(
+        model_config(),
+        sdk_client=fake_sdk(FakeCompletions(
+            error=ProviderError("private provider body sk-1234567890abcdef")
+        )),
+    )
+
+    with pytest.raises(ModelClientError) as caught:
+        client.complete([ChatMessage(role="user", content="hello")])
+
+    assert caught.value.diagnostic == {"error_class": "ProviderError", "http_status": 503,
+                                       "retryable": True}
+    assert "private provider body" not in str(caught.value.diagnostic)
+    assert "1234567890abcdef" not in str(caught.value.diagnostic)
 
 
 def test_model_errors_redact_deepseek_style_key() -> None:

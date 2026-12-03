@@ -466,6 +466,7 @@ class Agent:
                             started,
                             error=str(exc),
                             failure_type="model",
+                            model_failure_diagnostic=exc.diagnostic,
                         )
 
                 state.model_request_in_flight = False
@@ -870,6 +871,7 @@ class Agent:
         final_text: str = "",
         error: str | None = None,
         failure_type: str | None = None,
+        model_failure_diagnostic: dict | None = None,
     ) -> RunResult:
         diff_result = self.tools.execute(
             ToolCall(id="internal-git-diff", name="git_diff", arguments={})
@@ -892,6 +894,7 @@ class Agent:
             workspace_path=state.workspace_path,
             failure_type=failure_type,
             error=error,
+            model_failure_diagnostic=model_failure_diagnostic,
         )
         self._save_progress(state, tool_results, last_test, result=result)
         if self.tracer and result.status == "budget_exceeded":
