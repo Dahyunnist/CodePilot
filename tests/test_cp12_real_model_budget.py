@@ -154,6 +154,8 @@ def test_cp12_uses_dedicated_bounded_skill_without_raising_general_cap():
         ("model request failed (APIConnectionError): blocked", "provider_connection_error"),
         ("model request failed (RateLimitError, HTTP 429): limited", "provider_rate_limited"),
         ("model returned no choices", "invalid_model_response"),
+        ("上次模型请求中断，响应结果未知；为避免重复计费，未自动重发",
+         "model_response_state_uncertain_no_retry"),
         ("unknown", "model_request_error_unclassified"),
     ],
 )

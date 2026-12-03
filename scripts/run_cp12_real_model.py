@@ -245,6 +245,8 @@ def _failure_reason_code(result) -> str | None:
     if result.failure_type != "model":
         return result.failure_type
     error = result.error or ""
+    if error.startswith("上次模型请求中断，响应结果未知；为避免重复计费，未自动重发"):
+        return "model_response_state_uncertain_no_retry"
     if "model returned" in error or "tool call" in error:
         return "invalid_model_response"
     match = re.search(r"model request failed \(([^,)]+)(?:, HTTP (\d+))?\)", error)
