@@ -97,7 +97,7 @@ CP-2 真实模型与 baseline 评测仍被项目级用量、余额和完整预�
 
 ## CP12 真实模型运行（未通过）
 
-2026-12-03 R6：12/12 基线失败，修复后 fixture 测试 12/12 通过；Agent 正常完成 2/12，9/12 为 `model_request_error_unclassified`，1/12 因 `request_and_finalization_reserve` 被预算门控拦截。未记录原始错误正文，9 个模型错误根因不可分类。共 72 次请求，输入/输出 207,736/6,271 tokens，估算 ¥0.523845。运行 cap ¥3.888，剩余总 cap ¥3.69957773，账本 `pending_run` 为空。测试通过不等于 Agent 完成。首次通过率、平均迭代数和 `suggest_tests` 节省不可计算；报告没有对应字段。
+2026-12-03 R6：12/12 基线失败，修复后 fixture 测试 12/12 通过；Agent 正常完成 2/12，9/12 为 `model_request_error_unclassified`，1/12 因 `request_and_finalization_reserve` 被预算门控拦截。未记录原始错误正文，9 个模型错误根因不可分类。共 72 次请求，输入/输出 207,736/6,271 tokens，估算 ¥0.523845，按 12 次 fixture 尝试计算平均 ¥0.04365375/题（不是平均成功修复成本）。运行 cap ¥3.888，剩余总 cap ¥3.69957773，账本 `pending_run` 为空。测试通过不等于 Agent 完成。首次通过率、平均迭代数和 `suggest_tests` 节省不可计算；报告没有对应字段。
 
 2026-12-02 在同一冻结的 12 道公开合成题上运行 5 轮，均非盲测。R1–R5 共 60 次 fixture 尝试、293 次模型请求，估算费用 ¥2.10604275。Agent 仅有 6/60 次正常结束且复测通过；fixture 测试为 57/60 通过。两项指标不可互换，也不代表独立题目成功率或生产泛化。R5 单轮为 4/12 正常完成、3/12 预算拦截、5/12 模型请求错误；测试 12/12 通过仍未达到 Agent 验收。分轮结果见[脱敏汇总](docs/learning/cp12-real-model-runs-2026-12-02.csv)和[失败分析](docs/learning/cp12-real-model-failure-analysis-2026-12-02.md)。原始逐题报告、账单 CSV、余额和本地预算账本不提交。
 
