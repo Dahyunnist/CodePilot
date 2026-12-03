@@ -24,6 +24,12 @@
 
 后续脱敏报告已补 `budget_diagnostics`：有效 token/耗时/步骤/测试次数上限及观测计数，不含提示、工具输出或补丁。新 runner 另从内存结构化事件导出严格数值白名单预算轨迹，记录预留、剩余与可得的实际 token；敏感和未知字段丢弃，重复或乱序步骤整段弃用。历史汇总标记 `budget_timeline_status=unavailable_for_historical_run`，不补写旧运行轨迹，旧根因仍未知。`tests/test_cp12_real_model_budget.py` 覆盖敏感哨兵、缺失实耗、异常数值、重复和乱序。
 
+## R6（2026-12-03）
+
+脱敏报告：12/12 baseline red，12/12 post-repair fixture tests pass；Agent 正常完成 2/12、模型错误 9/12、预算拦截 1/12。共 72 requests，输入/输出 207,736/6,271 tokens，估算 ¥0.523845。run cap ¥3.888；账本剩余 cap ¥3.69957773，`pending_run` 为空。此结果不能把 fixture 测试通过率当作 Agent 完成率。
+
+首次通过率、平均修复迭代数和 `suggest_tests` 时间节省没有定义字段，标为不可计算。旧 R1–R5 失败根因仍不回填猜测；R6 模型错误只按脱敏分类统计。
+
 ## 后续真实模型复跑
 
 同一公开 12 题集又运行 R2–R5。新运行器把 R2 原先的 `completed` 重新解释为失败，因为 12/12 Agent 均以 `budget_exceeded` 结束。专用评测技能上限从 18,000 提到 24,000 tokens；通用 triage 技能仍为 18,000。R5 的 5 个模型请求失败已安全归类为 `model_request_error_unclassified`，没有记录原始错误文本。每轮结果见脱敏汇总：[`cp12-real-model-runs-2026-12-02.csv`](cp12-real-model-runs-2026-12-02.csv)。
