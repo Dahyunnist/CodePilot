@@ -15,6 +15,8 @@ def test_r6_public_summary_and_docs_preserve_metric_boundaries():
     assert report["input_tokens"] == 207736
     assert report["output_tokens"] == 6271
     assert report["estimated_cost_cny"] == 0.523845
+    assert sum(case["steps"] for case in report["cases"]) / 12 == 6.75
+    assert sum(case["suggest_tests_elapsed_ms"] for case in report["cases"]) == 393
     statuses = [case["agent_status"] for case in report["cases"]]
     assert statuses.count("success") == 2
     assert statuses.count("failed") == 9
@@ -31,3 +33,5 @@ def test_r6_public_summary_and_docs_preserve_metric_boundaries():
         assert "不可计算" in document
         assert "207,736/6,271" in document
         assert "2/12" in document
+    assert "不是修复迭代" in readme
+    assert "没有对照基线" in readme
