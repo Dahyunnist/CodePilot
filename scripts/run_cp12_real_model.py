@@ -22,6 +22,7 @@ import uuid
 from pathlib import Path
 from typing import Sequence
 from urllib.parse import urlsplit
+from pydantic import ValidationError
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -688,9 +689,15 @@ def main() -> int:
         report = run(args.output.resolve(), args.dotenv.resolve(),
                      confirmed_balance_cny=args.confirmed_balance_cny)
     except Exception as exc:
-        print(json.dumps({"status": "failed", "failure_type": type(exc).__name__,
-                          "model_calls": getattr(locals().get("model"), "provider_requests", 0)},
-                         ensure_ascii=False))
+        failure = {"status": "failed", "failure_type": type(exc).__name__,
+                   "model_calls": getattr(locals().get("model"), "provider_requests", 0)}
+        if isinstance(exc, ValidationError):
+            failure["validation_fields"] = [
+                {"loc": [str(part) for part in item.get("loc", ())],
+                 "type": str(item.get("type", "unknown"))}
+                for item in exc.errors(include_url=False)
+            ]
+        print(json.dumps(failure, ensure_ascii=False))
         return 2
     print(json.dumps({key: report[key] for key in (
         "status", "fixture_count", "baseline_red_count", "post_repair_test_pass_count",

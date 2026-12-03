@@ -326,6 +326,24 @@ def test_budget_timeline_fails_closed_on_duplicate_or_out_of_order_steps(steps):
     assert runner.export_budget_timeline(events) == []
 
 
+def test_cli_validation_error_outputs_only_field_location_and_type(monkeypatch, capsys):
+    import json
+    import sys
+    monkeypatch.setenv("LLM_MODEL", "synthetic")
+    monkeypatch.setenv("LLM_API_KEY", "SECRET_SENTINEL")
+    monkeypatch.setenv("LLM_TIMEOUT_SECONDS", "SECRET_SENTINEL")
+    monkeypatch.setattr(sys, "argv", ["run_cp12_real_model.py", "--preflight-only"])
+    monkeypatch.setattr(runner, "load_budget_ledger", lambda: {})
+
+    assert runner.main() == 2
+    captured = capsys.readouterr()
+    assert "SECRET_SENTINEL" not in captured.out + captured.err
+    output = json.loads(captured.out)
+    assert output["validation_fields"] == [{"loc": ["timeout_seconds"], "type": "float_parsing"}]
+    assert "input" not in output and "msg" not in output and "context" not in output
+    assert output["model_calls"] == 0
+
+
 def test_live_balance_fails_closed_for_unapproved_provider(monkeypatch):
     config = ModelConfig(model="deepseek-v4-flash", api_key="test-secret",
                          base_url="https://api.example.com")
