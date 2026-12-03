@@ -264,6 +264,26 @@ def _failure_reason_code(result) -> str | None:
     return "provider_request_error"
 
 
+def _model_failure_diagnostic(result) -> dict | None:
+    """Expose only safe transport metadata; never persist provider error bodies."""
+    if result.failure_type != "model":
+        return None
+    error = result.error or ""
+    match = re.search(r"model request failed \(([^,)]+)(?:, HTTP (\d+))?\)", error)
+    if match:
+        error_class, status_text = match.groups()
+        return {"error_class": error_class, "http_status": int(status_text) if status_text else None,
+                "failure_reason_code": _failure_reason_code(result)}
+    if error.startswith("上次模型请求中断，响应结果未知；为避免重复计费，未自动重发"):
+        return {"error_class": "ResponseStateUncertain", "http_status": None,
+                "failure_reason_code": "model_response_state_uncertain_no_retry"}
+    if error.startswith("model returned") or "tool call" in error:
+        return {"error_class": "ModelResponseError", "http_status": None,
+                "failure_reason_code": "invalid_model_response"}
+    return {"error_class": "Unclassified", "http_status": None,
+            "failure_reason_code": "model_request_error_unclassified"}
+
+
 def _classify_run_status(rows: list[dict], provider_requests: int) -> str:
     if provider_requests == 0:
         return "failed_before_model_calls"
@@ -588,6 +608,7 @@ def run(output: Path, dotenv: Path, ledger_path: Path = BUDGET_LEDGER,
                 "post_repair_tests_passed": test_ok,
                 "failure_type": result.failure_type,
                 "failure_reason_code": _failure_reason_code(result),
+                "model_failure_diagnostic": _model_failure_diagnostic(result),
                 "budget_reason_code": _budget_reason_code(result),
                 "steps": result.steps,
                 "tokens": result.tokens,

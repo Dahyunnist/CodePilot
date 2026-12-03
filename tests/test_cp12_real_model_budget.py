@@ -164,6 +164,16 @@ def test_model_failure_reason_is_sanitized(error, expected):
     assert runner._failure_reason_code(result) == expected
 
 
+def test_model_failure_diagnostic_keeps_class_and_status_but_drops_body_and_secrets():
+    result = SimpleNamespace(status="failed", failure_type="model",
+                             error="model request failed (APIConnectionError, HTTP 503): "
+                                   "https://host.invalid/path?token=do-not-store")
+    diagnostic = runner._model_failure_diagnostic(result)
+    assert diagnostic == {"error_class": "APIConnectionError", "http_status": 503,
+                          "failure_reason_code": "provider_server_error"}
+    assert "do-not-store" not in str(diagnostic)
+
+
 def test_preflight_only_reports_budget_gate_without_running_model(monkeypatch, capsys):
     import json
     import sys
