@@ -105,6 +105,10 @@ CP-2 真实模型与 baseline 评测仍被项目级用量、余额和完整预�
 
 现有 `eval_results` CSV 有 12 行，但不含首次通过标记、迭代次数定义或 `suggest_tests` 耗时列。因此首次通过率、平均修复迭代数和节省时间均不可计算；不从 steps 或总耗时推算。
 
+R6 逐题原因码中，9 个 `model_request_error_unclassified`：synthetic-01、02、03、04、06、07、10、11、12；无法从脱敏证据判定根因。synthetic-08 因 `request_and_finalization_reserve` 被拦截。R6 剩余 2 题 Agent 正常完成。不得把模型错误类别扩写成具体 provider 或提示问题。
+
+隔离工作副本、受限工具与测试门禁用于限制模型可改范围并验证补丁；结构化工具/预算轨迹支持追溯数值阶段。CP12 scripted-oracle 另验证预设工具流程和测试闭环，但它使用人工 oracle，不证明真实模型修复能力。
+
 R6 报告虽有 12 个 `steps`（均值 6.75）和 `suggest_tests_elapsed_ms`（总计 393 ms、均值 32.75 ms），但前者是 Agent 总步骤，不是修复迭代；后者只是观测耗时，没有对照基线，不能算节省比例。两者均不替代上述不可计算指标。
 
 2026-12-02 全量套件在普通宿主短临时路径运行结果为 **333 passed**（53.14 秒）。同一套件在受限隔离路径运行曾有 **319 passed、14 failed**；失败发生于 Windows Git/MSYS 临时目录访问（`NtCreateDirectoryObject` 权限拒绝或路径过长）。该隔离失败保留，不计作项目测试通过；宿主复跑是当前通过证据。

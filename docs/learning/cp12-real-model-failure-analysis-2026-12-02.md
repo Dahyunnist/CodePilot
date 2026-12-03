@@ -30,6 +30,10 @@
 
 首次通过率、平均修复迭代数和 `suggest_tests` 时间节省没有定义字段，标为不可计算。旧 R1–R5 失败根因仍不回填猜测；R6 模型错误只按脱敏分类统计。
 
+R6 逐题原因码：synthetic-01、02、03、04、06、07、10、11、12 均为 `model_request_error_unclassified`；现存报告不含安全可用的更细根因。synthetic-08 为 `request_and_finalization_reserve` 预算拦截。synthetic-05、09 Agent 正常完成。不得由这些白名单码推断 provider、prompt 或补丁原因。
+
+CP12 scripted-oracle 校准报告为 12/12 baseline fail、12/12 scripted Agent 流程通过、model/network calls 0、真实模型指标 null。它验证隔离 workspace、工具执行和测试闭环，不计真实模型成功率。
+
 ## 后续真实模型复跑
 
 同一公开 12 题集又运行 R2–R5。新运行器把 R2 原先的 `completed` 重新解释为失败，因为 12/12 Agent 均以 `budget_exceeded` 结束。专用评测技能上限从 18,000 提到 24,000 tokens；通用 triage 技能仍为 18,000。R5 的 5 个模型请求失败已安全归类为 `model_request_error_unclassified`，没有记录原始错误文本。每轮结果见脱敏汇总：[`cp12-real-model-runs-2026-12-02.csv`](cp12-real-model-runs-2026-12-02.csv)。
