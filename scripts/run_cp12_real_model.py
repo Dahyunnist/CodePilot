@@ -37,7 +37,7 @@ from codepilot.workspace import WorkspaceManager
 
 DATASET = ROOT / "evals" / "synthetic_cp12"
 MANIFEST = DATASET / "manifest.json"
-CAP_CNY = 10.0
+CAP_CNY = 30.0
 BUDGET_LEDGER = ROOT / "reports" / "cp12-budget-ledger.local.json"
 MAX_TOKENS_PER_FIXTURE = 36_000
 # Conservative CNY rates from current DeepSeek Flash list prices, converted at

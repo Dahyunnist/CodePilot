@@ -19,7 +19,7 @@ TOKEN_TYPES = {"input_cache_hit_tokens", "input_cache_miss_tokens", "output_toke
 
 
 def build_ledger(usage_csv: Path, prior_report: Path, output: Path,
-                 *, key_alias: str = "codepilot-lite", cap_cny: Decimal = Decimal("10")) -> dict:
+                 *, key_alias: str = "codepilot-lite", cap_cny: Decimal = Decimal("30")) -> dict:
     usage_csv = usage_csv.resolve(strict=True)
     prior_report = prior_report.resolve(strict=True)
     output = output.resolve()

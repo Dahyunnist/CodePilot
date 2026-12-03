@@ -57,15 +57,15 @@ def test_full_run_reserve_covers_worst_rate_for_all_fixtures(tmp_path):
         12 * MAX_TOKENS_PER_FIXTURE * runner.MAX_CNY_PER_TOKEN
     )
     ledger = {
-        "schema_version": 1, "currency": "CNY", "project_cap_cny": 10.0,
+        "schema_version": 1, "currency": "CNY", "project_cap_cny": 30.0,
         "historical_spend_cny": 3.0, "previous_cp12_run_cny": 1.0,
-        "remaining_cap_cny": 6.0,
+        "remaining_cap_cny": 26.0,
         "sources": [{"sha256": "a" * 64}, {"sha256": "b" * 64}],
     }
     path = tmp_path / "ledger.json"
     path.write_text(json.dumps(ledger), encoding="utf-8")
     budget = runner.load_budget_ledger(path)
-    assert budget["remaining_cap_cny"] == pytest.approx(6.0)
+    assert budget["remaining_cap_cny"] == pytest.approx(26.0)
     assert runner.TOTAL_RESERVE_CNY <= budget["remaining_cap_cny"]
 
 
@@ -73,7 +73,7 @@ def test_budget_ledger_rejects_remaining_cap_mismatch(tmp_path):
     ledger = {
         "schema_version": 1,
         "currency": "CNY",
-        "project_cap_cny": 10.0,
+        "project_cap_cny": 30.0,
         "historical_spend_cny": 3.0,
         "previous_cp12_run_cny": 1.0,
         "remaining_cap_cny": 10.0,
@@ -88,9 +88,9 @@ def test_budget_ledger_rejects_remaining_cap_mismatch(tmp_path):
 
 def test_pending_reservation_blocks_repeat_and_settlement_charges_actual_cost(tmp_path):
     ledger = {
-        "schema_version": 1, "currency": "CNY", "project_cap_cny": 10.0,
+        "schema_version": 1, "currency": "CNY", "project_cap_cny": 30.0,
         "historical_spend_cny": 3.0, "previous_cp12_run_cny": 1.0,
-        "remaining_cap_cny": 6.0,
+        "remaining_cap_cny": 26.0,
         "sources": [{"sha256": "a" * 64}, {"sha256": "b" * 64}],
         "completed_runs": [], "pending_run": None,
     }
@@ -106,14 +106,14 @@ def test_pending_reservation_blocks_repeat_and_settlement_charges_actual_cost(tm
     runner.settle_budget_run(path, "run-one", report, 0.25)
     budget = runner.load_budget_ledger(path)
     assert budget["completed_runs_cny"] == pytest.approx(0.25)
-    assert budget["remaining_cap_cny"] == pytest.approx(5.75)
+    assert budget["remaining_cap_cny"] == pytest.approx(25.75)
 
 
 def test_settlement_rejects_cost_above_reserved_amount(tmp_path):
     ledger = {
-        "schema_version": 1, "currency": "CNY", "project_cap_cny": 10.0,
+        "schema_version": 1, "currency": "CNY", "project_cap_cny": 30.0,
         "historical_spend_cny": 3.0, "previous_cp12_run_cny": 1.0,
-        "remaining_cap_cny": 6.0,
+        "remaining_cap_cny": 26.0,
         "sources": [{"sha256": "a" * 64}, {"sha256": "b" * 64}],
         "completed_runs": [], "pending_run": None,
     }
@@ -171,7 +171,7 @@ def test_preflight_only_reports_budget_gate_without_running_model(monkeypatch, c
     monkeypatch.setattr(runner.ModelConfig, "from_env", lambda _path: object())
     monkeypatch.setattr(runner, "check_provider_balance", lambda _config, _balance=None: 28.87)
     monkeypatch.setattr(runner, "load_budget_ledger", lambda: {
-        "prior_spend_cny": 4.0, "remaining_cap_cny": 6.0,
+        "prior_spend_cny": 4.0, "remaining_cap_cny": 26.0,
     })
     monkeypatch.setattr(runner, "run", lambda *_args, **_kwargs: pytest.fail("model run started"))
 
@@ -179,9 +179,9 @@ def test_preflight_only_reports_budget_gate_without_running_model(monkeypatch, c
     output = json.loads(capsys.readouterr().out)
     assert output == {
         "status": "passed",
-        "project_cap_cny": 10.0,
+        "project_cap_cny": 30.0,
         "prior_spend_cny": 4.0,
-        "remaining_run_cap_cny": 6.0,
+        "remaining_run_cap_cny": 26.0,
         "full_run_reserve_cny": 3.888,
         "balance_source": "user_confirmed",
         "model_calls": 0,

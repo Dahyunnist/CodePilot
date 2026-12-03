@@ -31,7 +31,7 @@ def test_ledger_scopes_alias_and_never_exports_api_key_column(tmp_path):
 
     assert ledger["historical_spend_cny"] == pytest.approx(3.6)
     assert ledger["previous_cp12_run_cny"] == pytest.approx(1.0)
-    assert ledger["remaining_cap_cny"] == pytest.approx(5.4)
+    assert ledger["remaining_cap_cny"] == pytest.approx(25.4)
     assert ledger["usage_summary"]["request_count"] == 3
     assert "api_key" not in output.read_text(encoding="utf-8")
     assert "SECRET_SENTINEL" not in output.read_text(encoding="utf-8")
@@ -39,7 +39,7 @@ def test_ledger_scopes_alias_and_never_exports_api_key_column(tmp_path):
 
 
 def test_ledger_fails_when_historical_spend_cannot_cover_full_reserve(tmp_path):
-    source, prior, output = _write_inputs(tmp_path, previous_cost="8.0")
+    source, prior, output = _write_inputs(tmp_path, previous_cost="26.0")
 
     with pytest.raises(ValueError, match="insufficient cap"):
         builder.build_ledger(source, prior, output)
