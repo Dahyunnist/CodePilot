@@ -1,4 +1,5 @@
 import json
+from collections import Counter
 from pathlib import Path
 
 
@@ -18,6 +19,10 @@ def test_r6_public_summary_and_docs_preserve_metric_boundaries():
     assert statuses.count("success") == 2
     assert statuses.count("failed") == 9
     assert statuses.count("budget_exceeded") == 1
+    reasons = Counter(case.get("failure_reason_code") for case in report["cases"] if case["agent_status"] == "failed")
+    assert reasons == {"model_request_error_unclassified": 9}
+    budget_reasons = [case.get("budget_reason_code") for case in report["cases"] if case["agent_status"] == "budget_exceeded"]
+    assert budget_reasons == ["request_and_finalization_reserve"]
     assert "real_model_metrics" not in report
 
     readme = (ROOT / "README.md").read_text(encoding="utf-8")

@@ -26,7 +26,7 @@
 
 ## R6（2026-12-03）
 
-脱敏报告：12/12 baseline red，12/12 post-repair fixture tests pass；Agent 正常完成 2/12、模型错误 9/12、预算拦截 1/12。共 72 requests，输入/输出 207,736/6,271 tokens，估算 ¥0.523845。run cap ¥3.888；账本剩余 cap ¥3.69957773，`pending_run` 为空。此结果不能把 fixture 测试通过率当作 Agent 完成率。
+脱敏报告：12/12 baseline red，12/12 post-repair fixture tests pass；Agent 正常完成 2/12、模型错误 9/12、预算拦截 1/12。9 个模型错误均为 `model_request_error_unclassified`；报告只保留白名单类别，不含异常正文，故不能进一步归因。预算拦截为 `request_and_finalization_reserve`。共 72 requests，输入/输出 207,736/6,271 tokens，估算 ¥0.523845。run cap ¥3.888；账本剩余 cap ¥3.69957773，`pending_run` 为空。此结果不能把 fixture 测试通过率当作 Agent 完成率。
 
 首次通过率、平均修复迭代数和 `suggest_tests` 时间节省没有定义字段，标为不可计算。旧 R1–R5 失败根因仍不回填猜测；R6 模型错误只按脱敏分类统计。
 
