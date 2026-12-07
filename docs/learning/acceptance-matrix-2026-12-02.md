@@ -9,6 +9,7 @@
 | S4 评分与 scripted Skill 合同 | 评分隔离、manifest 合同、两类 CLI Skill fixture 测试 | 离线合同已验；真实效果对照未验 | 冻结独立任务与基线，提供可核对预算后执行配对模型实验 |
 | CP12 合成校准 | 固定 manifest SHA；公开合成 12 题 baseline 12/12 fail、人工 oracle 12/12 pass；mock Agent 报告 12/12 通过 | 校准通过；非盲、非模型成绩 | 不可作为 live benchmark；模型评估需独立盲题与当前预算证明 |
 | CP12 live runner/报告 | `scripts/run_cp12_real_model.py`、R6 脱敏报告与逐题指标；R6 为 2/12 Agent 成功、9 模型失败、1 预算拦截，12/12 fixture tests 通过 | 已运行；总体未通过 | 保留失败与诊断；不要把 fixture test pass 当 Agent 成功 |
+| Webhook API 合同 | 受限 Codex 环境中的 TestClient 会卡在 Windows socket；宿主 Python 3.14 权限下运行标准库 unittest，6/6 通过、0.699 秒；Runner 使用 fake CLI | non-API pytest 全套 373 passed；队列、请求体、patch 与安装包配置定向测试 31 passed；Webhook→Worker→Runner→mock PR dry-run 有 ASGI 端到端合同；patch 包含 staged/unstaged/untracked，测试退出码缺失时不会标 ready；温热沙盒池未实现；真实 Docker 容器与并发生产流量未验证 | NN pytest 环境无 FastAPI，完整 pytest 分文件执行；需可访问 Docker 的宿主才能验证真实测试容器和隔离 |
 | 真实费用/余额 | R6 报告成本 ¥0.523845；本地 ledger 显示剩余 cap ¥3.69957773、无 pending run；余额凭证不提交 | 该轮已核销；后续运行需重新预检 | 每次运行前核 ledger、实时余额和峰值 reserve；不复用旧余额证明 |
 
 ## 当前 runner 的 blocked 行为
