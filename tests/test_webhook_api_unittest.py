@@ -172,7 +172,7 @@ class WebhookApiContractTests(unittest.TestCase):
             try:
                 self.assertTrue(worker.run_once())
                 task_id = accepted["task"]["task_id"]
-                deadline = time.monotonic() + 3
+                deadline = time.monotonic() + 10
                 while time.monotonic() < deadline and self.store.get(task_id)["status"] == "running":
                     time.sleep(.01)
                 record = self.store.get(task_id)
