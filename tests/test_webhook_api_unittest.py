@@ -128,8 +128,20 @@ class WebhookApiContractTests(unittest.TestCase):
                 cli_commands.append(args)
                 workspace = Path(args[args.index("--repo") + 1])
                 (workspace / "module.py").write_text("value = 2\n", encoding="utf-8")
+                result_path = Path(args[args.index("--result-json") + 1])
+                result_path.write_text(json.dumps({
+                    "schema_version": 1,
+                    "status": "success",
+                    "failure_type": None,
+                    "steps": 2,
+                    "tokens": 21,
+                    "elapsed_ms": 15,
+                    "test": {"passed": True, "exit_code": 0,
+                             "elapsed_ms": 15, "error_type": None},
+                    "agent_diagnosis": "synthetic diagnosis",
+                }), encoding="utf-8")
                 return SimpleNamespace(returncode=0,
-                                       stdout="退出码=0\n耗时: 15 毫秒\nToken 数: 21", stderr="")
+                                       stdout="localized CLI text must not be parsed", stderr="")
             return original_module_run(args, **kwargs)
 
         import codepilot.webhook_runner as runner_module
@@ -173,6 +185,7 @@ class WebhookApiContractTests(unittest.TestCase):
         self.assertEqual(record["result"]["status"], "ready_for_review")
         self.assertEqual(len(cli_commands), 1)
         command = cli_commands[0]
+        self.assertIn("--result-json", command)
         self.assertEqual(command[command.index("--execution") + 1], "docker")
         self.assertEqual(command[command.index("--docker-image") + 1], "codepilot-runner:0.1")
         self.assertIn("--apply-to-repo", command)
@@ -182,6 +195,7 @@ class WebhookApiContractTests(unittest.TestCase):
         receipt = json.loads((artifact / "pr-dry-run.json").read_text(encoding="utf-8"))
         self.assertIn("Files: module.py", summary)
         self.assertIn("Root cause: not_recorded", summary)
+        self.assertIn("Agent diagnosis (unverified): synthetic diagnosis", summary)
         self.assertEqual(receipt["provider"], "mock_github")
         self.assertEqual(receipt["external_api_calls"], 0)
         self.assertEqual(receipt["external_writes"], 0)
