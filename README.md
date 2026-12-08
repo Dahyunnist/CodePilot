@@ -25,9 +25,11 @@
 
 构建本地测试 runner 镜像：`docker build --pull=false -f Dockerfile.runner -t codepilot-runner:0.1 .`。基础镜像须已在本机缓存；构建阶段安装项目与 pytest 依赖。任务容器仍由 CLI 以 `--network none`、只读仓库挂载、非 root UID 和资源限额运行。
 
-可选服务入口为 `server/app.py`。在同一个 Python 环境运行 `python -m pip install -e ".[dev,server]"`，再执行 `python -m pytest tests/test_webhook_api.py tests/test_webhook_body.py tests/test_webhook_queue.py -q`。依赖版本范围见 `pyproject.toml`：FastAPI `>=0.115,<1`、Uvicorn `>=0.34,<1`、pytest `>=8,<10`。本机 pip wheel cache 当前没有可用 wheel，不能离线补装。受限 Codex 环境中，FastAPI/httpx `TestClient` 卡在 AnyIO/Windows Proactor 创建 socketpair；宿主另证实 Python 3.14 的 `WindowsSelectorEventLoopPolicy` 下 `asyncio.sleep(0)` 也会挂起。用户在受控权限外用 `C:\Python314\python.exe -m unittest tests.test_webhook_api_unittest -v` 最新实测 4/4 通过、0.094 秒，无 ResourceWarning，覆盖内存 ASGI 路由合同。该结果不等同真实 TCP 服务或 Docker 并发生产 E2E。不要拼接不同环境的 `site-packages`。配置 `CODEPILOT_GITHUB_WEBHOOK_SECRET`、JSON 对象 `CODEPILOT_REPOSITORY_ALLOWLIST`（仓库名到本地路径），再运行 `uvicorn server.app:app`。`POST /webhooks/github` 验证 `X-Hub-Signature-256`，按 delivery ID 幂等写入 SQLite；`GET /tasks/{task_id}` 返回任务状态。Issue/PR 的受支持动作会进入队列；失败的 `check_run`、`check_suite` 也会触发任务，畸形 CI 嵌套字段返回 400 且不入队。
+可选服务入口为 `server/app.py`。在同一个 Python 环境运行 `python -m pip install -e ".[dev,server]"`，再执行 `python -m pytest tests/test_webhook_api.py tests/test_webhook_body.py tests/test_webhook_queue.py -q`。依赖版本范围见 `pyproject.toml`：FastAPI `>=0.115,<1`、Uvicorn `>=0.34,<1`、pytest `>=8,<10`。配置 `CODEPILOT_GITHUB_WEBHOOK_SECRET`、JSON 对象 `CODEPILOT_REPOSITORY_ALLOWLIST`（仓库名到本地路径），再运行 `uvicorn server.app:app`。`POST /webhooks/github` 验证 `X-Hub-Signature-256`，按 delivery ID 幂等写入 SQLite；`GET /tasks/{task_id}` 返回任务状态。Issue/PR 的受支持动作会进入队列；失败的 `check_run`、`check_suite` 也会触发任务，畸形 CI 嵌套字段返回 400 且不入队。
 
-默认只排队，不启动模型 Worker。明确设置 `CODEPILOT_ENABLE_WEBHOOK_WORKERS=1` 且为每个仓库配置固定 `CODEPILOT_TEST_COMMANDS` 后，最多两个 Worker 会为任务建独立 Git worktree，再调用既有 Agent；生产测试执行器使用 networkless Docker。Webhook 进入真实 `GitHubTaskRunner` 后，会运行 Agent CLI 并生成 `PR_SUMMARY.md`、完整 `changes.patch` 和本地 dry-run 回执；patch 包括 staged、unstaged 与未跟踪文件，worktree 删除后仍可审阅。`MockGitHubAPIClient` 不发外部请求、不创建真实 PR、不推送分支或合并。2026-12-07 非 API pytest 全套 373 项通过；NN 测试环境没有 FastAPI，所以 API 模块未由该 pytest 进程收集。Python 3.14 宿主路由/runner unittest 另有 6 项通过，使用 fake CLI，不启动 Docker；队列、请求体、patch 与安装包配置 pytest 31 项通过。没有明确测试退出码时 PR 摘要标记 not ready，不从 CLI 退出码推断测试成功。SQLite 任务连接在提交/回滚后显式关闭；worktree 创建失败时 runner 仍尝试清理。Webhook 服务模块包含在安装包中。Webhooks 必须放在有身份认证的入口之后。并发测试调用实际 Docker 命令构造器并核对唯一容器名、`--network none`、只读挂载和资源上限；Worker 双槽饱和测试确认额外任务留在队列。当前没有温热沙盒池；每次测试仍启动独立新容器，维持任务隔离但未测启动延迟。2026-12-08 Docker Engine 可用；使用本机缓存的 `python:3.12-slim` 运行隔离冒烟，实测容器 UID 10001、出网阻断、`/workspace` 只读。CodePilot runner 镜像仍未构建：仓库 pin 的 Python 3.11 镜像未缓存，DockerHub token 请求超时。因此尚未在 CodePilot runner 内执行 pytest，也未验证真实 webhook 任务端到端 Docker 运行。`tests/test_execute.py` 覆盖 mock 超时清理。Agent 报告没有结构化 `root_cause` 字段，摘要把它标为 `not_recorded`；结构化字段可选填。测试总数以最近实际运行记录为准。
+默认只排队，不启动模型 Worker。明确设置 `CODEPILOT_ENABLE_WEBHOOK_WORKERS=1` 且为每个仓库配置固定 `CODEPILOT_TEST_COMMANDS` 后，最多两个 Worker 会为任务建独立 Git worktree，再调用既有 Agent；生产测试执行器使用 networkless Docker。Webhook 进入 `GitHubTaskRunner` 后，会运行 Agent CLI 并生成 `PR_SUMMARY.md`、完整 `changes.patch` 和本地 dry-run 回执；patch 包括 staged、unstaged 与未跟踪文件，worktree 删除后仍可审阅。`MockGitHubAPIClient` 不发外部请求、不创建真实 PR、不推送分支或合并。并发测试验证独立 worktree、唯一容器名、`--network none`、只读挂载、资源上限和 Worker 饱和排队。没有明确测试退出码时，PR 摘要标记 not ready。SQLite 任务连接在提交/回滚后显式关闭；worktree 创建失败时 runner 仍尝试清理。Webhook 模块包含在安装包中；部署时须把服务放在身份认证入口之后。
+
+2026-12-08 使用本机缓存的 `python:3.12-slim` 构建 `codepilot-runner:0.1`，未拉取基础镜像。受限容器重点回归 42 项通过；固定脚本模型 CLI 修复实跑经 Docker runner 完成，exit code 0、API 请求 0。保留原文件字节的独立副本运行全套测试：388 passed、1 skipped（仅原生 Windows 路径解析用例）。当前没有温热沙盒池，容器冷启动延迟尚未量化；GitHub 提交器仍为本地 mock，不创建真实 PR。Agent 报告没有结构化 `root_cause` 字段时显示 `not_recorded`，不把自由文本冒充根因。
 
 CLI 可用 `--result-json <path>` 输出有界机器摘要，Webhook runner 用该文件读取测试退出码、用量和耗时，不再解析本地化终端文本。摘要中的 Agent 说明经过常见密钥格式脱敏，并标为未核实；没有结构化根因时仍显示 `not_recorded`，不会把自由文本冒充根因。
 
@@ -56,10 +58,10 @@ LLM_MAX_COMPLETION_TOKENS=1024
 
 `.env` 已被 Git 忽略。不要把密钥放入命令行、测试容器或提交内容。API 请求会产生费用。
 
-首次运行 Docker 测试前构建受限镜像：
+首次运行 Docker 测试前构建受限镜像（需本机已有 `python:3.12-slim`）：
 
 ```powershell
-docker build -f docker\runner.Dockerfile -t codepilot-runner:0.1 .
+docker build --pull=false -f Dockerfile.runner -t codepilot-runner:0.1 .
 ```
 
 ## 运行 Agent
