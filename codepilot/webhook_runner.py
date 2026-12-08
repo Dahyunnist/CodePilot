@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -98,7 +99,10 @@ class GitHubTaskRunner:
                        "--result-json", str(result_path),
                        "--max-steps", "12", "--max-elapsed", "300", "--max-tokens", "40000",
                        "--apply-to-repo"]
-            process = subprocess.run(command, cwd=source, capture_output=True, text=True,
+            runner_environment = os.environ.copy()
+            runner_environment["CODEPILOT_WARM_SANDBOX_POOL"] = "1"
+            process = subprocess.run(command, cwd=source, env=runner_environment,
+                                     capture_output=True, text=True,
                                      encoding="utf-8", errors="replace", timeout=self.timeout_seconds,
                                      check=False)
             try:

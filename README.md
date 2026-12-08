@@ -23,13 +23,13 @@
 
 ## GitHub Webhook 与隔离任务队列
 
-构建本地测试 runner 镜像：`docker build --pull=false -f Dockerfile.runner -t codepilot-runner:0.1 .`。基础镜像须已在本机缓存；构建阶段安装项目与 pytest 依赖。任务容器仍由 CLI 以 `--network none`、只读仓库挂载、非 root UID 和资源限额运行。
+构建本地测试 runner 镜像：`docker build --pull=false -f Dockerfile.runner -t codepilot-runner:0.1 .`。基础镜像须已在本机缓存；构建阶段安装项目、pytest、Git 与 tar。普通 CLI 测试容器无网络、只读挂载仓库、使用非 root UID 和资源限额。Webhook warm-pool 容器无网络、只读根文件系统；工作区位于容器专属 tmpfs，不挂载宿主路径。
 
 可选服务入口为 `server/app.py`。在同一个 Python 环境运行 `python -m pip install -e ".[dev,server]"`，再执行 `python -m pytest tests/test_webhook_api.py tests/test_webhook_body.py tests/test_webhook_queue.py -q`。依赖版本范围见 `pyproject.toml`：FastAPI `>=0.115,<1`、Uvicorn `>=0.34,<1`、pytest `>=8,<10`。配置 `CODEPILOT_GITHUB_WEBHOOK_SECRET`、JSON 对象 `CODEPILOT_REPOSITORY_ALLOWLIST`（仓库名到本地路径），再运行 `uvicorn server.app:app`。`POST /webhooks/github` 验证 `X-Hub-Signature-256`，按 delivery ID 幂等写入 SQLite；`GET /tasks/{task_id}` 返回任务状态。Issue/PR 的受支持动作会进入队列；失败的 `check_run`、`check_suite` 也会触发任务，畸形 CI 嵌套字段返回 400 且不入队。
 
-默认只排队，不启动模型 Worker。明确设置 `CODEPILOT_ENABLE_WEBHOOK_WORKERS=1` 且为每个仓库配置固定 `CODEPILOT_TEST_COMMANDS` 后，最多两个 Worker 会为任务建独立 Git worktree，再调用既有 Agent；生产测试执行器使用 networkless Docker。Webhook 进入 `GitHubTaskRunner` 后，会运行 Agent CLI 并生成 `PR_SUMMARY.md`、完整 `changes.patch` 和本地 dry-run 回执；patch 包括 staged、unstaged 与未跟踪文件，worktree 删除后仍可审阅。`MockGitHubAPIClient` 不发外部请求、不创建真实 PR、不推送分支或合并。并发测试验证独立 worktree、唯一容器名、`--network none`、只读挂载、资源上限和 Worker 饱和排队。没有明确测试退出码时，PR 摘要标记 not ready。SQLite 任务连接在提交/回滚后显式关闭；worktree 创建失败时 runner 仍尝试清理。Webhook 模块包含在安装包中；部署时须把服务放在身份认证入口之后。
+默认只排队，不启动模型 Worker。明确设置 `CODEPILOT_ENABLE_WEBHOOK_WORKERS=1` 且为每个仓库配置固定 `CODEPILOT_TEST_COMMANDS` 后，最多两个 Worker 会为任务建独立 Git worktree，再调用既有 Agent。Webhook runner 为每个 CLI 进程预热一个测试容器；每次 `run_tests` 租用一只全新容器，流式复制源码快照后执行，测试结束即销毁并后台补池，不跨任务复用。复制会排除 `.env`、凭据目录、私钥文件和本地缓存，并限制快照大小与文件数。该路径通过 `CODEPILOT_WARM_SANDBOX_POOL=1` 启用；池不可用时退回一次性 Docker 容器。普通 CLI 默认也使用一次性 `docker run`。Webhook 进入 `GitHubTaskRunner` 后，会生成 `PR_SUMMARY.md`、完整 `changes.patch` 和本地 dry-run 回执；patch 包括 staged、unstaged 与未跟踪文件，worktree 删除后仍可审阅。`MockGitHubAPIClient` 不发外部请求、不创建真实 PR、不推送分支或合并。没有明确测试退出码时，PR 摘要标记 not ready。SQLite 任务连接在提交/回滚后显式关闭；worktree 创建失败时 runner 仍尝试清理。Webhook 模块包含在安装包中；部署时须把服务放在身份认证入口之后。
 
-2026-12-08 使用本机缓存的 `python:3.12-slim` 构建 `codepilot-runner:0.1`，未拉取基础镜像。受限容器重点回归 42 项通过；固定脚本模型 CLI 修复实跑经 Docker runner 完成，exit code 0、API 请求 0。保留原文件字节的独立副本运行全套测试：388 passed、1 skipped（仅原生 Windows 路径解析用例）。当前没有温热沙盒池，容器冷启动延迟尚未量化；GitHub 提交器仍为本地 mock，不创建真实 PR。Agent 报告没有结构化 `root_cause` 字段时显示 `not_recorded`，不把自由文本冒充根因。
+2026-12-08 使用本机缓存的 `python:3.12-slim` 构建 `codepilot-runner:0.1`，未拉取基础镜像。受限容器重点回归 42 项通过；固定脚本模型 CLI 修复实跑经 Docker runner 完成，exit code 0、API 请求 0。温池相关命令、源码过滤、故障回退与队列回归 52 项通过；真实 Docker warm-pool 冒烟 4/4 通过。最终全套经新池路径运行：396 passed、1 skipped（仅原生 Windows 路径解析），39.84 秒。容器启动延迟尚未与冷启动做配对基准；GitHub 提交器仍为本地 mock，不创建真实 PR。Agent 报告没有结构化 `root_cause` 字段时显示 `not_recorded`，不把自由文本冒充根因。
 
 CLI 可用 `--result-json <path>` 输出有界机器摘要，Webhook runner 用该文件读取测试退出码、用量和耗时，不再解析本地化终端文本。摘要中的 Agent 说明经过常见密钥格式脱敏，并标为未核实；没有结构化根因时仍显示 `not_recorded`，不会把自由文本冒充根因。
 

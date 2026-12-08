@@ -26,6 +26,12 @@ python -m pytest tests/test_cp12_agent_mock_preflight.py tests/test_live_fixture
 
 恢复 live 评测前禁止把历史 token/费用外推为当前余额；不得将公开 oracle 或 scripted Agent 结果计入真实模型准确率。
 
+## Webhook warm-pool 实测补充（2026-12-08）
+
+原表记录的是 12 月 2 日状态；温热沙盒池之后已实现。Webhook CLI 进程启动时预热一只容器；每次测试租用单独容器，源码通过 tar 流复制到容器专属 tmpfs，测试结束销毁，后台补池。容器无网络、只读根文件系统、非 root UID 10001、丢弃 capabilities，并设置 PID/内存/CPU 上限；快照排除 `.env`、凭据目录、私钥和本地缓存，并限制文件数与总字节数。池只由 Webhook runner 显式启用；启动/补池失败时退回一次性容器，避免失去测试能力。
+
+证据：温池/命令/源码过滤/故障回退测试与执行器、队列回归 **52 passed**；真实 Docker warm-pool 冒烟 **4/4 passed**；最终全套经 warm-pool 路径 **396 passed、1 skipped**（原生 Windows 路径解析），39.84 秒。容器冷启动延迟尚无配对基准；因此实现已验收，启动加速量未量化。Mock PR adapter 不发外部请求、不创建真实 PR。镜像为本机已有 `codepilot-runner:0.1`；测试没有拉取镜像或调用模型。
+
 ## R6 最新状态补充（2026-12-03）
 
 验收矩阵其他旧段落保留当时记录。R6 详细聚合及不可计算指标见 README 与 `cp12-real-model-failure-analysis-2026-12-02.md`；该结果仍是公开合成题上的非盲评测，不代表生产泛化。

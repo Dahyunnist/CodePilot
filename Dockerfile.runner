@@ -10,7 +10,7 @@ COPY codepilot ./codepilot
 COPY server ./server
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git \
+    && apt-get install -y --no-install-recommends git tar \
     && rm -rf /var/lib/apt/lists/* \
     && python -m pip install --no-cache-dir '.[dev,server]' \
     && useradd --uid 10001 --user-group --create-home codepilot

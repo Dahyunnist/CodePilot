@@ -162,6 +162,7 @@ class RunSelectedTestsTool(Tool[SelectedTestsArguments]):
             execution_mode=self.context.execution_mode,
             docker_image=self.context.docker_image,
             docker_python=self.context.docker_python,
+            docker_sandbox_pool=self.context.docker_sandbox_pool,
         )
         self.context.last_test_result = result
         return result
@@ -277,6 +278,7 @@ class RunTestsTool(Tool[NoArguments]):
             execution_mode=self.context.execution_mode,
             docker_image=self.context.docker_image,
             docker_python=self.context.docker_python,
+            docker_sandbox_pool=self.context.docker_sandbox_pool,
         )
         self.context.last_test_result = result
         return result

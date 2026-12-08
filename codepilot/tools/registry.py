@@ -1,6 +1,8 @@
 """Tool registration, model discovery, policy checks, and dispatch."""
 
 import inspect
+import logging
+import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable, Sequence, get_type_hints
@@ -69,6 +71,17 @@ class ToolRegistry:
             docker_image=docker_image,
             docker_python=docker_python,
         )
+        if (execution_mode == "docker"
+                and os.environ.get("CODEPILOT_WARM_SANDBOX_POOL") == "1"):
+            from codepilot.docker_sandbox_pool import get_warm_pool
+
+            try:
+                self.context.docker_sandbox_pool = get_warm_pool(docker_image)
+            except (OSError, RuntimeError, TimeoutError) as exc:
+                logging.getLogger(__name__).warning(
+                    "warm Docker sandbox unavailable; using disposable containers (%s)",
+                    type(exc).__name__,
+                )
         self.host_tests_approved = host_tests_approved
         self._approved_call_ids: set[str] = set()
         self._tools: dict[str, Tool[Any]] = {}
