@@ -350,53 +350,56 @@ def test_parallel_tasks_get_separate_git_worktrees():
             manager.remove(task_id)
 
 
-def test_parallel_mock_runners_have_unique_worktrees_and_container_ids(tmp_path):
-    repo = tmp_path / "source"
-    repo.mkdir()
-    subprocess.run(["git", "init", str(repo)], check=True, capture_output=True)
-    (repo / "base.txt").write_text("base\n", encoding="utf-8")
-    subprocess.run(["git", "-C", str(repo), "add", "base.txt"], check=True, capture_output=True)
-    subprocess.run(["git", "-C", str(repo), "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
-                    "commit", "-m", "base"], check=True, capture_output=True)
-    manager = GitWorktreeManager(repo, tmp_path / "worktrees")
-    barrier = threading.Barrier(2)
-    observed = []
-    observed_lock = threading.Lock()
+def test_parallel_mock_runners_have_unique_worktrees_and_container_ids():
+    with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[1],
+                                     prefix=".cp-parallel-runner-") as root:
+        tmp_path = Path(root)
+        repo = tmp_path / "source"
+        repo.mkdir()
+        subprocess.run(["git", "init", str(repo)], check=True, capture_output=True)
+        (repo / "base.txt").write_text("base\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(repo), "add", "base.txt"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(repo), "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                        "commit", "-m", "base"], check=True, capture_output=True)
+        manager = GitWorktreeManager(repo, tmp_path / "worktrees")
+        barrier = threading.Barrier(2)
+        observed = []
+        observed_lock = threading.Lock()
 
-    def mock_runner(task):
-        worktree = manager.create(task["task_id"])
-        container_name = "codepilot-" + uuid.uuid4().hex[:12]
+        def mock_runner(task):
+            worktree = manager.create(task["task_id"])
+            container_name = "codepilot-" + uuid.uuid4().hex[:12]
+            try:
+                (worktree / f"{task['task_id']}.txt").write_text(task["instruction"], encoding="utf-8")
+                barrier.wait(timeout=3)
+                with observed_lock:
+                    observed.append((task["task_id"], worktree, container_name))
+                if task["instruction"] == "fail after worktree":
+                    raise RuntimeError("synthetic runner failure")
+                return {"container_name": container_name}
+            finally:
+                manager.remove(task["task_id"])
+
+        store = TaskStore(tmp_path / "tasks.sqlite")
+        tasks = [store.enqueue(delivery_id=f"d-{index}", event="issues", repository="org/repo",
+                                instruction="fail after worktree" if index == 0 else f"task {index}")[0]
+                 for index in range(2)]
+        worker = TaskWorker(store, mock_runner, workers=2)
         try:
-            (worktree / f"{task['task_id']}.txt").write_text(task["instruction"], encoding="utf-8")
-            barrier.wait(timeout=3)
-            with observed_lock:
-                observed.append((task["task_id"], worktree, container_name))
-            if task["instruction"] == "fail after worktree":
-                raise RuntimeError("synthetic runner failure")
-            return {"container_name": container_name}
+            assert worker.run_once() and worker.run_once()
+            deadline = time.monotonic() + 4
+            while time.monotonic() < deadline and any(store.get(task["task_id"])["status"] == "running"
+                                                      for task in tasks):
+                time.sleep(.01)
         finally:
-            manager.remove(task["task_id"])
+            worker.close()
 
-    store = TaskStore(tmp_path / "tasks.sqlite")
-    tasks = [store.enqueue(delivery_id=f"d-{index}", event="issues", repository="org/repo",
-                            instruction="fail after worktree" if index == 0 else f"task {index}")[0]
-             for index in range(2)]
-    worker = TaskWorker(store, mock_runner, workers=2)
-    try:
-        assert worker.run_once() and worker.run_once()
-        deadline = time.monotonic() + 4
-        while time.monotonic() < deadline and any(store.get(task["task_id"])["status"] == "running"
-                                                  for task in tasks):
-            time.sleep(.01)
-    finally:
-        worker.close()
-
-    assert len(observed) == 2
-    assert len({item[0] for item in observed}) == 2
-    assert len({item[1] for item in observed}) == 2
-    assert len({item[2] for item in observed}) == 2
-    assert all(not item[1].exists() for item in observed)
-    assert sorted(store.get(task["task_id"])["status"] for task in tasks) == ["failed", "succeeded"]
+        assert len(observed) == 2
+        assert len({item[0] for item in observed}) == 2
+        assert len({item[1] for item in observed}) == 2
+        assert len({item[2] for item in observed}) == 2
+        assert all(not item[1].exists() for item in observed)
+        assert sorted(store.get(task["task_id"])["status"] for task in tasks) == ["failed", "succeeded"]
 
 
 def test_worker_rejects_capacity_above_limit(tmp_path):
