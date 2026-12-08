@@ -210,6 +210,8 @@ def build_docker_command(
     command = [
         "docker",
         "run",
+        "--pull",
+        "never",
         "--rm",
         "--name",
         container_name,
