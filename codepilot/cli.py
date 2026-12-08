@@ -17,7 +17,7 @@ from codepilot.agent import Agent, ModelLike
 from codepilot.config import ModelConfig
 from codepilot.model import ModelClient
 from codepilot.mcp_client import HybridMCPToolRegistry, MCPClientError, MCPToolRegistry
-from codepilot.report import format_run_report, write_markdown_report
+from codepilot.report import format_run_report, write_json_run_report, write_markdown_report
 from codepilot.run_graph import resume_durable_run, start_durable_run
 from codepilot.schemas import RunResult, Task, ToolCall
 from codepilot.skills import SKILLS
@@ -184,6 +184,7 @@ def build_parser() -> argparse.ArgumentParser:
     run_parser.add_argument("--approve-host-tests", action="store_true", help="明确批准在主机运行测试")
     run_parser.add_argument("--workspace-root", type=Path, default=Path(".tmp/workspaces"), help="隔离工作区目录")
     run_parser.add_argument("--reports-root", type=Path, default=Path("reports"), help="报告与轨迹目录")
+    run_parser.add_argument("--result-json", type=Path, help="写入脱敏机器可读运行摘要")
     run_parser.add_argument(
         "--apply-to-repo",
         action="store_true",
@@ -353,6 +354,8 @@ def main(
         result.error = "等待用户审批后才可写回源仓库"
     report_path = args.reports_root / "runs" / f"{run_id}.md"
     result.report_file = write_markdown_report(result, report_path)
+    if args.result_json:
+        write_json_run_report(result, args.result_json)
     print(format_run_report(result))
     if "__interrupt__" in state:
         _print_pending_approval(state, run_id, args.state_db)

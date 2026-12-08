@@ -118,6 +118,8 @@ def build_pr_summary(repo: Path, *, task_id: str, instruction: str, exit_code: i
         "status": "ready_for_review" if exit_code == 0 and cli_exit_code in (None, 0) and bool(changed)
         else "not_ready",
         "root_cause": _root_cause_from_report(run_report),
+        "agent_diagnosis": (" ".join(str(run_report.get("agent_diagnosis", "")).split())[:1000]
+                            if isinstance(run_report, dict) else ""),
         "changed_files": changed,
         "ast_top_level_symbols": _changed_symbols(repo, changed),
         "diff_summary": diffstat.strip(),
@@ -133,6 +135,7 @@ def build_pr_summary(repo: Path, *, task_id: str, instruction: str, exit_code: i
     markdown = [f"# CodePilot PR Summary: {task_id}", "", f"- Status: {summary['status']}",
                 f"- Task reference: SHA-256 `{task_hash}` ({len(instruction)} characters; content omitted)",
                 f"- Root cause: {summary['root_cause']}",
+                f"- Agent diagnosis (unverified): {summary['agent_diagnosis'] or 'not recorded'}",
                 f"- Files: {', '.join(changed) or 'none'}",
                 f"- AST symbols: {', '.join(summary['ast_top_level_symbols']) or 'none'}",
                 f"- Docker test exit code: {exit_code if exit_code is not None else 'not recorded'}",

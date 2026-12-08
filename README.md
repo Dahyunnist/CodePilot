@@ -27,6 +27,8 @@
 
 默认只排队，不启动模型 Worker。明确设置 `CODEPILOT_ENABLE_WEBHOOK_WORKERS=1` 且为每个仓库配置固定 `CODEPILOT_TEST_COMMANDS` 后，最多两个 Worker 会为任务建独立 Git worktree，再调用既有 Agent；生产测试执行器使用 networkless Docker。Webhook 进入真实 `GitHubTaskRunner` 后，会运行 Agent CLI 并生成 `PR_SUMMARY.md`、完整 `changes.patch` 和本地 dry-run 回执；patch 包括 staged、unstaged 与未跟踪文件，worktree 删除后仍可审阅。`MockGitHubAPIClient` 不发外部请求、不创建真实 PR、不推送分支或合并。2026-12-07 非 API pytest 全套 373 项通过；NN 测试环境没有 FastAPI，所以 API 模块未由该 pytest 进程收集。Python 3.14 宿主路由/runner unittest 另有 6 项通过，使用 fake CLI，不启动 Docker；队列、请求体、patch 与安装包配置 pytest 31 项通过。没有明确测试退出码时 PR 摘要标记 not ready，不从 CLI 退出码推断测试成功。SQLite 任务连接在提交/回滚后显式关闭；worktree 创建失败时 runner 仍尝试清理。Webhook 服务模块包含在安装包中。Webhooks 必须放在有身份认证的入口之后。并发测试调用实际 Docker 命令构造器并核对唯一容器名、`--network none`、只读挂载和资源上限；Worker 双槽饱和测试确认额外任务留在队列。当前没有温热沙盒池；每次测试仍启动独立新容器，维持任务隔离但未测启动延迟。2026-12-08 Docker Engine 可用；使用本机缓存的 `python:3.12-slim` 运行隔离冒烟，实测容器 UID 10001、出网阻断、`/workspace` 只读。CodePilot runner 镜像仍未构建：仓库 pin 的 Python 3.11 镜像未缓存，DockerHub token 请求超时。因此尚未在 CodePilot runner 内执行 pytest，也未验证真实 webhook 任务端到端 Docker 运行。`tests/test_execute.py` 覆盖 mock 超时清理。Agent 报告没有结构化 `root_cause` 字段，摘要把它标为 `not_recorded`；结构化字段可选填。测试总数以最近实际运行记录为准。
 
+CLI 可用 `--result-json <path>` 输出有界机器摘要，Webhook runner 用该文件读取测试退出码、用量和耗时，不再解析本地化终端文本。摘要中的 Agent 说明经过常见密钥格式脱敏，并标为未核实；没有结构化根因时仍显示 `not_recorded`，不会把自由文本冒充根因。
+
 Docker runner 使用 `--pull never`：启用 Worker 前需预先构建或拉取可信镜像。任务启动时不会让 Docker 临时下载缺失镜像。
 
 ## 环境准备

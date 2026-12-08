@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import sys
@@ -88,26 +89,34 @@ class GitHubTaskRunner:
         workspace: Path | None = None
         try:
             workspace = manager.create(task_id)
+            result_path = artifacts / "cli-result.json"
             command = [sys.executable, "-m", "codepilot", "run", "--repo", str(workspace),
                        "--task", task["instruction"], "--test-command", self.test_commands[repo_name],
                        "--execution", "docker", "--docker-image", self.docker_image,
                        "--workspace-root", str(artifacts / "agent-workspaces"),
                        "--reports-root", str(artifacts), "--state-db", str(artifacts / "run-state.sqlite"),
+                       "--result-json", str(result_path),
                        "--max-steps", "12", "--max-elapsed", "300", "--max-tokens", "40000",
                        "--apply-to-repo"]
             process = subprocess.run(command, cwd=source, capture_output=True, text=True,
                                      encoding="utf-8", errors="replace", timeout=self.timeout_seconds,
                                      check=False)
-            output = process.stdout + "\n" + process.stderr
-            test_match = re.search(r"退出码[=：]\s*(-?\d+)", output)
-            elapsed_match = re.search(r"耗时[：:]\s*(\d+)\s*毫秒", output)
-            token_match = re.search(r"Token 数[：:]\s*(\d+)", output)
+            try:
+                run_report = json.loads(result_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                run_report = None
+            test_result = run_report.get("test") if isinstance(run_report, dict) else None
+            test_exit_code = (test_result.get("exit_code")
+                              if isinstance(test_result, dict) else None)
+            elapsed_ms = run_report.get("elapsed_ms") if isinstance(run_report, dict) else None
+            token_count = run_report.get("tokens") if isinstance(run_report, dict) else None
             summary = build_pr_summary(
                 workspace, task_id=task_id, instruction=task["instruction"],
-                exit_code=int(test_match.group(1)) if test_match else None,
-                elapsed_ms=int(elapsed_match.group(1)) if elapsed_match else None,
-                token_count=int(token_match.group(1)) if token_match else None,
+                exit_code=test_exit_code if isinstance(test_exit_code, int) and not isinstance(test_exit_code, bool) else None,
+                elapsed_ms=elapsed_ms if isinstance(elapsed_ms, int) and not isinstance(elapsed_ms, bool) else None,
+                token_count=token_count if isinstance(token_count, int) and not isinstance(token_count, bool) else None,
                 cli_exit_code=process.returncode,
+                run_report=run_report,
                 github_client=self.github_client,
                 output_dir=artifacts,
             )

@@ -328,6 +328,30 @@ def test_pr_summary_root_cause_uses_only_structured_report_field(tmp_path):
         tmp_path / "recorded" / "PR_SUMMARY.md").read_text(encoding="utf-8")
 
 
+def test_pr_summary_labels_agent_diagnosis_as_unverified_and_single_line(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", str(repo)], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(repo), "-c", "user.name=Test", "-c",
+                    "user.email=test@example.invalid", "commit", "--allow-empty", "-m", "base"],
+                   check=True, capture_output=True)
+
+    result = build_pr_summary(
+        repo,
+        task_id="reported-diagnosis",
+        instruction="synthetic",
+        exit_code=1,
+        run_report={"agent_diagnosis": "Parser rejects empty input.\n## injected heading"},
+        output_dir=tmp_path / "artifact",
+    )
+
+    assert result["root_cause"] == "not_recorded"
+    assert result["agent_diagnosis"] == "Parser rejects empty input. ## injected heading"
+    markdown = (tmp_path / "artifact" / "PR_SUMMARY.md").read_text(encoding="utf-8")
+    assert "Root cause: not_recorded" in markdown
+    assert "Agent diagnosis (unverified): Parser rejects empty input. ## injected heading" in markdown
+
+
 def test_parallel_tasks_get_separate_git_worktrees():
     with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[1], prefix=".cp-worktree-test-") as root:
         tmp_path = Path(root)
