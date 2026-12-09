@@ -30,7 +30,11 @@ python -m pytest tests/test_cp12_agent_mock_preflight.py tests/test_live_fixture
 
 原表记录的是 12 月 2 日状态；温热沙盒池之后已实现。Webhook CLI 进程启动时预热一只容器；每次测试租用单独容器，源码通过 tar 流复制到容器专属 tmpfs，测试结束销毁，后台补池。容器无网络、只读根文件系统、非 root UID 10001、丢弃 capabilities，并设置 PID/内存/CPU 上限；快照排除 `.env`、凭据目录、私钥和本地缓存，并限制文件数与总字节数。池只由 Webhook runner 显式启用；启动/补池失败时退回一次性容器，避免失去测试能力。
 
-证据：温池/命令/源码过滤/故障回退测试与执行器、队列回归 **52 passed**；真实 Docker warm-pool 冒烟 **4/4 passed**；最终全套经 warm-pool 路径 **396 passed、1 skipped**（原生 Windows 路径解析），39.84 秒。容器冷启动延迟尚无配对基准；因此实现已验收，启动加速量未量化。Mock PR adapter 不发外部请求、不创建真实 PR。镜像为本机已有 `codepilot-runner:0.1`；测试没有拉取镜像或调用模型。
+证据：温池/命令/源码过滤/故障回退测试与执行器、队列回归 **52 passed**；真实 Docker warm-pool 冒烟 **4/4 passed**；最终全套经 warm-pool 路径 **396 passed、1 skipped**（原生 Windows 路径解析），39.84 秒。另以追踪仓库快照、同一单测命令进行冷/热各 5 轮运行，5/5 均通过；一次性容器中位数 1,573 ms，温池中位数 1,095 ms（低 30.36%），温池初始化 292 ms。温池 P95 1,992 ms 高于冷容器 1,745 ms；小样本不能证明尾延迟改善。报告与复跑脚本为 `docs/learning/docker-sandbox-pool-benchmark-2026-12-08.json`、`scripts/benchmark_docker_sandbox_pool.py`。此微型单测基准不代表真实修复任务或生产吞吐。Mock PR adapter 不发外部请求、不创建真实 PR。镜像为本机已有 `codepilot-runner:0.1`；测试没有拉取镜像或调用模型。
+
+2026-12-09 重复冷/热各 5 轮：两组均 5/5 通过；冷容器中位数 1,121 ms、P95 1,225 ms；温池中位数 1,195 ms、P95 1,907 ms；温池中位数慢 6.56%，初始化 275 ms 未计入单次值。容器无网络、模型调用 0；没有下载镜像。与 12-08 数据方向相反，因此温池的稳定提速尚未证实。报告：`docs/learning/docker-sandbox-pool-benchmark-2026-12-09-r1.json`。本轮仅运行合成 smoke fixture，不代表真实修复工作负载。
+
+同日另一独立 5+5 轮 r2：冷中位数 968 ms、P95 1,352 ms；温池中位数 1,211 ms、P95 3,724 ms；温池慢 25.08%。两次新复跑都没有显示微型 smoke 用例提速；样本不代表生产工作负载。报告：`docs/learning/docker-sandbox-pool-benchmark-2026-12-09-r2.json`。
 
 ## R6 最新状态补充（2026-12-03）
 

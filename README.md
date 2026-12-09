@@ -29,7 +29,11 @@
 
 默认只排队，不启动模型 Worker。明确设置 `CODEPILOT_ENABLE_WEBHOOK_WORKERS=1` 且为每个仓库配置固定 `CODEPILOT_TEST_COMMANDS` 后，最多两个 Worker 会为任务建独立 Git worktree，再调用既有 Agent。Webhook runner 为每个 CLI 进程预热一个测试容器；每次 `run_tests` 租用一只全新容器，流式复制源码快照后执行，测试结束即销毁并后台补池，不跨任务复用。复制会排除 `.env`、凭据目录、私钥文件和本地缓存，并限制快照大小与文件数。该路径通过 `CODEPILOT_WARM_SANDBOX_POOL=1` 启用；池不可用时退回一次性 Docker 容器。普通 CLI 默认也使用一次性 `docker run`。Webhook 进入 `GitHubTaskRunner` 后，会生成 `PR_SUMMARY.md`、完整 `changes.patch` 和本地 dry-run 回执；patch 包括 staged、unstaged 与未跟踪文件，worktree 删除后仍可审阅。`MockGitHubAPIClient` 不发外部请求、不创建真实 PR、不推送分支或合并。没有明确测试退出码时，PR 摘要标记 not ready。SQLite 任务连接在提交/回滚后显式关闭；worktree 创建失败时 runner 仍尝试清理。Webhook 模块包含在安装包中；部署时须把服务放在身份认证入口之后。
 
-2026-12-08 使用本机缓存的 `python:3.12-slim` 构建 `codepilot-runner:0.1`，未拉取基础镜像。受限容器重点回归 42 项通过；固定脚本模型 CLI 修复实跑经 Docker runner 完成，exit code 0、API 请求 0。温池相关命令、源码过滤、故障回退与队列回归 52 项通过；真实 Docker warm-pool 冒烟 4/4 通过。最终全套经新池路径运行：396 passed、1 skipped（仅原生 Windows 路径解析），39.84 秒。容器启动延迟尚未与冷启动做配对基准；GitHub 提交器仍为本地 mock，不创建真实 PR。Agent 报告没有结构化 `root_cause` 字段时显示 `not_recorded`，不把自由文本冒充根因。
+2026-12-08 使用本机缓存的 `python:3.12-slim` 构建 `codepilot-runner:0.1`，未拉取基础镜像。受限容器重点回归 42 项通过；固定脚本模型 CLI 修复实跑经 Docker runner 完成，exit code 0、API 请求 0。温池相关命令、源码过滤、故障回退与队列回归 52 项通过；真实 Docker warm-pool 冒烟 4/4 通过。全套经新池路径运行：396 passed、1 skipped（原生 Windows 路径解析），39.84 秒。另用 1 MiB 以下追踪仓库快照跑冷/热各 5 轮单测对照：一次性容器中位数 1,573 ms，温池中位数 1,095 ms（低 30.36%）；温池初始化 292 ms。两组各 5/5 通过；但温池 P95 为 1,992 ms，冷容器为 1,745 ms，样本不足以证明尾延迟改善。该单测试验只测本机启动/复制路径，不代表真实修复任务吞吐或生产负载；原始数据见[基准报告](docs/learning/docker-sandbox-pool-benchmark-2026-12-08.json)，复跑脚本为 `scripts/benchmark_docker_sandbox_pool.py`。GitHub 提交器仍为本地 mock，不创建真实 PR。Agent 报告没有结构化 `root_cause` 字段时显示 `not_recorded`，不把自由文本冒充根因。
+
+2026-12-09 在同一本机镜像上重新跑冷/热各 5 轮。两组均 5/5 通过；冷容器中位数 1,121 ms，温池 1,195 ms（温池慢 6.56%），P95 分别为 1,225 ms 与 1,907 ms。温池初始化 275 ms 未计入单次值；本轮容器内网络调用 0、模型调用 0。新旧两轮中位数方向相反，不能声称温池有稳定提速；当前微型用例下，源码打包/流式复制成本抵消了容器复用收益。新报告为[2026-12-09 基准](docs/learning/docker-sandbox-pool-benchmark-2026-12-09-r1.json)。
+
+同日独立复跑 r2 也为冷/热各 5/5 通过：冷中位数 968 ms、P95 1,352 ms；热池中位数 1,211 ms、P95 3,724 ms，热池中位数慢 25.08%。r1、r2 均未观察到该微型负载上的热池提速；小样本不能外推到更重任务。报告：[r2](docs/learning/docker-sandbox-pool-benchmark-2026-12-09-r2.json)。
 
 CLI 可用 `--result-json <path>` 输出有界机器摘要，Webhook runner 用该文件读取测试退出码、用量和耗时，不再解析本地化终端文本。摘要中的 Agent 说明经过常见密钥格式脱敏，并标为未核实；没有结构化根因时仍显示 `not_recorded`，不会把自由文本冒充根因。
 
