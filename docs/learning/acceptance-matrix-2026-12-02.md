@@ -40,6 +40,8 @@ python -m pytest tests/test_cp12_agent_mock_preflight.py tests/test_live_fixture
 
 同日补强 PR dry-run 合同：通过签名 Webhook、真实 SQLite 队列和 `GitHubTaskRunner`，以 fake CLI 产出合成补丁，再注入 `MockGitHubAPIClient`。断言 PR 摘要含根因状态、统一 diff 引用、测试退出码与风险提示；提交回执不含 Token 字段，且外部 API/写入数为 0。定向 Python 3.14 unittest **1 passed**，Webhook queue/body **31 passed**。这是本地 mock 闭环，不代表真实 GitHub PR 或 Docker 任务已验收。
 
+同日真实 Docker 合成任务验收：基线 exit 1、修复后 exit 0，SQLite task `succeeded`；PR dry-run `ready_for_review`，mock 外部调用/写入均为 0。实跑容器参数含 `--network none` 与 `--read-only`。报告 `docs/learning/docker-webhook-pr-e2e-2026-12-09-r1.json` 只记合成任务摘要和 patch hash。该参数证据不等于宿主内核级网络隔离；无模型、GitHub API 或真实 PR。
+
 ## R6 最新状态补充（2026-12-03）
 
 验收矩阵其他旧段落保留当时记录。R6 详细聚合及不可计算指标见 README 与 `cp12-real-model-failure-analysis-2026-12-02.md`；该结果仍是公开合成题上的非盲评测，不代表生产泛化。

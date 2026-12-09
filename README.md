@@ -33,6 +33,8 @@
 
 2026-12-09 在同一本机镜像上重新跑冷/热各 5 轮。两组均 5/5 通过；冷容器中位数 1,121 ms，温池 1,195 ms（温池慢 6.56%），P95 分别为 1,225 ms 与 1,907 ms。温池初始化 275 ms 未计入单次值；本轮容器内网络调用 0、模型调用 0。新旧两轮中位数方向相反，不能声称温池有稳定提速；当前微型用例下，源码打包/流式复制成本抵消了容器复用收益。新报告为[2026-12-09 基准](docs/learning/docker-sandbox-pool-benchmark-2026-12-09-r1.json)。
 
+2026-12-09 合成 Webhook 任务 Docker 验收：任务先在基线测试失败，再经隔离 worktree 修复；本机 Docker 容器实际运行测试并通过，配置 `--network none`、只读根文件系统。任务状态 `succeeded`，PR mock dry-run `ready_for_review`，外部 API 调用/写入为 0。报告：[Docker Webhook PR E2E](docs/learning/docker-webhook-pr-e2e-2026-12-09-r1.json)。这是本地合成单文件任务；不证明模型能力、真实 GitHub PR 或宿主内核网络隔离。
+
 同日独立复跑 r2 也为冷/热各 5/5 通过：冷中位数 968 ms、P95 1,352 ms；热池中位数 1,211 ms、P95 3,724 ms，热池中位数慢 25.08%。r1、r2 均未观察到该微型负载上的热池提速；小样本不能外推到更重任务。报告：[r2](docs/learning/docker-sandbox-pool-benchmark-2026-12-09-r2.json)。
 
 CLI 可用 `--result-json <path>` 输出有界机器摘要，Webhook runner 用该文件读取测试退出码、用量和耗时，不再解析本地化终端文本。摘要中的 Agent 说明经过常见密钥格式脱敏，并标为未核实；没有结构化根因时仍显示 `not_recorded`，不会把自由文本冒充根因。
