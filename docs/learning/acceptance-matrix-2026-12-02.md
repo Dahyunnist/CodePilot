@@ -38,6 +38,8 @@ python -m pytest tests/test_cp12_agent_mock_preflight.py tests/test_live_fixture
 
 同日补充温池失败恢复：宿主归档写入失败时，关闭 stdin 后回收/终止 `docker exec tar` 子进程；复制超时时先 kill/wait 子进程，再删除租用容器并补池。两项回归均先复现失败，修复后通过。Docker pool、执行器、Webhook queue/body 测试合计 **65 passed**。负例使用 fake 子进程，未启动新 Docker 容器。
 
+同日补强 PR dry-run 合同：通过签名 Webhook、真实 SQLite 队列和 `GitHubTaskRunner`，以 fake CLI 产出合成补丁，再注入 `MockGitHubAPIClient`。断言 PR 摘要含根因状态、统一 diff 引用、测试退出码与风险提示；提交回执不含 Token 字段，且外部 API/写入数为 0。定向 Python 3.14 unittest **1 passed**，Webhook queue/body **31 passed**。这是本地 mock 闭环，不代表真实 GitHub PR 或 Docker 任务已验收。
+
 ## R6 最新状态补充（2026-12-03）
 
 验收矩阵其他旧段落保留当时记录。R6 详细聚合及不可计算指标见 README 与 `cp12-real-model-failure-analysis-2026-12-02.md`；该结果仍是公开合成题上的非盲评测，不代表生产泛化。
