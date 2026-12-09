@@ -42,6 +42,8 @@ python -m pytest tests/test_cp12_agent_mock_preflight.py tests/test_live_fixture
 
 同日真实 Docker 合成任务验收：基线 exit 1、修复后 exit 0，SQLite task `succeeded`；PR dry-run `ready_for_review`，mock 外部调用/写入均为 0。实跑容器参数含 `--network none` 与 `--read-only`。报告 `docs/learning/docker-webhook-pr-e2e-2026-12-09-r1.json` 只记合成任务摘要和 patch hash。该参数证据不等于宿主内核级网络隔离；无模型、GitHub API 或真实 PR。
 
+同日并发宿主验收：伪签名拒绝；3 个签名 webhook 任务进入 SQLite 队列；2 个 Worker 同时运行时，各自获得独立 worktree、真实 Docker 容器名和 PR artifact；第 3 个任务留队，两个已运行任务均成功且 worktree 清理。容器测试均 exit 0，Docker 命令有 `--network none`、`--read-only`；两份 mock PR receipt 外部调用/写入为 0。报告 `docs/learning/docker-webhook-concurrency-2026-12-09-r1.json`。这是内存路由调用和合成修复 handler；未启动 TCP listener、Agent 或模型，隔离证据限于容器配置，不证明宿主内核边界。
+
 ## R6 最新状态补充（2026-12-03）
 
 验收矩阵其他旧段落保留当时记录。R6 详细聚合及不可计算指标见 README 与 `cp12-real-model-failure-analysis-2026-12-02.md`；该结果仍是公开合成题上的非盲评测，不代表生产泛化。

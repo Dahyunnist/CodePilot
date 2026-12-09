@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "status": "passed",
+  "synthetic_fixture_only": true,
+  "model_calls": 0,
+  "github_api_calls": 0,
+  "docker_image": "codepilot-runner:0.1",
+  "docker_image_id": "sha256:63ab657a3fb781be42c7b5955c3a63b0fd395c938c16d359bbe56bdf861ae9a5",
+  "signature_rejected": true,
+  "webhook_tasks_accepted": 3,
+  "worker_capacity": 2,
+  "third_task_remained_queued": true,
+  "worktrees_unique": true,
+  "worktrees_removed": true,
+  "docker_containers_unique": true,
+  "docker_network_none": true,
+  "docker_read_only": true,
+  "first_two_tasks": [
+    {
+      "task_status": "succeeded",
+      "test_exit_code": 0,
+      "pr_status": "ready_for_review",
+      "diff_sha256": "98b731f2977a8ae51d9435f3bdcb53e956accd578143e7743bbb1a2b718fbd7d",
+      "receipt_external_calls": 0,
+      "receipt_external_writes": 0
+    },
+    {
+      "task_status": "succeeded",
+      "test_exit_code": 0,
+      "pr_status": "ready_for_review",
+      "diff_sha256": "98b731f2977a8ae51d9435f3bdcb53e956accd578143e7743bbb1a2b718fbd7d",
+      "receipt_external_calls": 0,
+      "receipt_external_writes": 0
+    }
+  ],
+  "limitations": [
+    "Direct in-memory endpoint invocation; no TCP listener",
+    "Synthetic patch handler; no Agent or model",
+    "Docker flags prove configured isolation, not host-kernel isolation"
+  ]
+}
