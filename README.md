@@ -37,6 +37,8 @@
 
 2026-12-09 并发 Docker 验收：3 个签名 webhook 任务入队，伪签名请求返回 401；2 个 Worker 同时处理前两项，worktree 与容器名各自唯一且均清理，Docker 配置 `--network none` 和 `--read-only`。两项 Docker 测试 exit code 0、两份 PR dry-run `ready_for_review`，第三任务因双槽饱和留队。报告：[Webhook 并发隔离](docs/learning/docker-webhook-concurrency-2026-12-09-r1.json)。验证使用内存路由调用和合成修复 handler，不含 TCP listener、Agent/模型调用；Docker 参数不证明宿主内核级隔离。
 
+SQLite 队列重启回归：创建新 `TaskStore` 后，已入队任务仍可查询；重复 delivery ID 返回原 task，不重复建单。Webhook queue/body 定向测试 32 passed；宿主 Python 3.14 FastAPI/TestClient 合同 6/6 passed（0.555 秒），覆盖 HMAC、allowlist、任务状态和默认关闭 Worker。并发 Docker 证据仍只覆盖内存路由与合成 handler，不代表并发 TCP/ASGI、真实 Agent 或生产流量验收。
+
 同日独立复跑 r2 也为冷/热各 5/5 通过：冷中位数 968 ms、P95 1,352 ms；热池中位数 1,211 ms、P95 3,724 ms，热池中位数慢 25.08%。r1、r2 均未观察到该微型负载上的热池提速；小样本不能外推到更重任务。报告：[r2](docs/learning/docker-sandbox-pool-benchmark-2026-12-09-r2.json)。
 
 CLI 可用 `--result-json <path>` 输出有界机器摘要，Webhook runner 用该文件读取测试退出码、用量和耗时，不再解析本地化终端文本。摘要中的 Agent 说明经过常见密钥格式脱敏，并标为未核实；没有结构化根因时仍显示 `not_recorded`，不会把自由文本冒充根因。

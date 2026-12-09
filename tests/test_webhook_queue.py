@@ -125,6 +125,26 @@ def test_delivery_is_idempotent_and_two_workers_claim_distinct_tasks(tmp_path):
     assert store.get(second["task_id"])["status"] == "succeeded"
 
 
+def test_task_and_delivery_idempotency_survive_store_recreation(tmp_path):
+    database = tmp_path / "persistent-tasks.sqlite"
+    first_store = TaskStore(database)
+    original, created = first_store.enqueue(
+        delivery_id="persistent-delivery", event="issues", repository="org/repo",
+        instruction="synthetic restart persistence check")
+    assert created is True
+
+    restarted_store = TaskStore(database)
+    restored = restarted_store.get(original["task_id"])
+    duplicate, duplicate_created = restarted_store.enqueue(
+        delivery_id="persistent-delivery", event="issues", repository="org/repo",
+        instruction="synthetic restart persistence check")
+
+    assert restored["task_id"] == original["task_id"]
+    assert restored["status"] == "queued"
+    assert duplicate["task_id"] == original["task_id"]
+    assert duplicate_created is False
+
+
 def test_concurrent_duplicate_deliveries_create_one_row(tmp_path):
     store = TaskStore(tmp_path / "concurrent.sqlite")
     def enqueue(_index):

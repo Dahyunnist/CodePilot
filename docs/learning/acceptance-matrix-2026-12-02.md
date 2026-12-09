@@ -9,7 +9,7 @@
 | S4 评分与 scripted Skill 合同 | 评分隔离、manifest 合同、两类 CLI Skill fixture 测试 | 离线合同已验；真实效果对照未验 | 冻结独立任务与基线，提供可核对预算后执行配对模型实验 |
 | CP12 合成校准 | 固定 manifest SHA；公开合成 12 题 baseline 12/12 fail、人工 oracle 12/12 pass；mock Agent 报告 12/12 通过 | 校准通过；非盲、非模型成绩 | 不可作为 live benchmark；模型评估需独立盲题与当前预算证明 |
 | CP12 live runner/报告 | `scripts/run_cp12_real_model.py`、R6 脱敏报告与逐题指标；R6 为 2/12 Agent 成功、9 模型失败、1 预算拦截，12/12 fixture tests 通过 | 已运行；总体未通过 | 保留失败与诊断；不要把 fixture test pass 当 Agent 成功 |
-| Webhook API 合同 | 受限 Codex 环境中的 TestClient 会卡在 Windows socket；宿主 Python 3.14 权限下运行标准库 unittest，6/6 通过、0.699 秒；Runner 使用 fake CLI | non-API pytest 全套 373 passed；队列、请求体、patch 与安装包配置定向测试 31 passed；Webhook→Worker→Runner→mock PR dry-run 有 ASGI 端到端合同；patch 包含 staged/unstaged/untracked，测试退出码缺失时不会标 ready；温热沙盒池未实现；真实 Docker 容器与并发生产流量未验证 | NN pytest 环境无 FastAPI，完整 pytest 分文件执行；需可访问 Docker 的宿主才能验证真实测试容器和隔离 |
+| Webhook API 与持久队列 | 宿主 Python 3.14 的真实 FastAPI/TestClient unittest 6/6 通过、0.555 秒；NN 队列/请求体测试 32 passed；新建 TaskStore 实例后任务状态和 delivery 幂等性仍保留 | HMAC 拒签/验签、allowlist、GET 状态、默认关闭 Worker、SQLite 重启持久化均有回归；另有签名 Webhook→双 Worker→隔离 worktree/真实 Docker 容器→mock PR 的合成并发报告 | 并发 Docker 验收走内存路由与合成 handler；未覆盖并发 TCP/ASGI 服务、真实 Agent/模型、真实 GitHub PR，也不构成宿主内核隔离证明 |
 | 真实费用/余额 | R6 报告成本 ¥0.523845；本地 ledger 显示剩余 cap ¥3.69957773、无 pending run；余额凭证不提交 | 该轮已核销；后续运行需重新预检 | 每次运行前核 ledger、实时余额和峰值 reserve；不复用旧余额证明 |
 
 ## 当前 runner 的 blocked 行为
@@ -43,6 +43,8 @@ python -m pytest tests/test_cp12_agent_mock_preflight.py tests/test_live_fixture
 同日真实 Docker 合成任务验收：基线 exit 1、修复后 exit 0，SQLite task `succeeded`；PR dry-run `ready_for_review`，mock 外部调用/写入均为 0。实跑容器参数含 `--network none` 与 `--read-only`。报告 `docs/learning/docker-webhook-pr-e2e-2026-12-09-r1.json` 只记合成任务摘要和 patch hash。该参数证据不等于宿主内核级网络隔离；无模型、GitHub API 或真实 PR。
 
 同日并发宿主验收：伪签名拒绝；3 个签名 webhook 任务进入 SQLite 队列；2 个 Worker 同时运行时，各自获得独立 worktree、真实 Docker 容器名和 PR artifact；第 3 个任务留队，两个已运行任务均成功且 worktree 清理。容器测试均 exit 0，Docker 命令有 `--network none`、`--read-only`；两份 mock PR receipt 外部调用/写入为 0。报告 `docs/learning/docker-webhook-concurrency-2026-12-09-r1.json`。这是内存路由调用和合成修复 handler；未启动 TCP listener、Agent 或模型，隔离证据限于容器配置，不证明宿主内核边界。
+
+同日补 SQLite 重启持久化回归：入队后重建 `TaskStore`，仍能按 task ID 读取 queued 状态；相同 delivery ID 再次入队返回原 task 且 `created=false`。队列与请求体定向测试 **32 passed**；宿主 FastAPI/TestClient unittest **6 passed、0.555 秒**。后者覆盖单请求 API 合同，不补足并发 TCP/ASGI 验收。
 
 ## R6 最新状态补充（2026-12-03）
 
