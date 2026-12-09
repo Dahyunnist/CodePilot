@@ -194,7 +194,12 @@ class DockerSandboxPool:
             finally:
                 if not copier.stdin.closed:
                     copier.stdin.close()
-            copy_stdout, copy_stderr = copier.communicate(timeout=60)
+            try:
+                copy_stdout, copy_stderr = copier.communicate(timeout=60)
+            except subprocess.TimeoutExpired:
+                copier.kill()
+                copier.communicate()
+                raise
             if copier.returncode:
                 raise RuntimeError("warm sandbox source copy failed: " +
                                    copy_stderr.decode("utf-8", errors="replace")[:300])

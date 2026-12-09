@@ -36,7 +36,7 @@ python -m pytest tests/test_cp12_agent_mock_preflight.py tests/test_live_fixture
 
 同日另一独立 5+5 轮 r2：冷中位数 968 ms、P95 1,352 ms；温池中位数 1,211 ms、P95 3,724 ms；温池慢 25.08%。两次新复跑都没有显示微型 smoke 用例提速；样本不代表生产工作负载。报告：`docs/learning/docker-sandbox-pool-benchmark-2026-12-09-r2.json`。
 
-同日补充温池归档失败恢复：若宿主源码归档在写入 `docker exec tar` stdin 时失败，关闭 stdin 后必须回收/终止该子进程，并删除已租用容器；回归先复现为子进程未回收，修复后通过。相关 Docker pool、执行器、Webhook queue/body 测试合计 **64 passed**。未启动新 Docker 容器进行本次负例测试。
+同日补充温池失败恢复：宿主归档写入失败时，关闭 stdin 后回收/终止 `docker exec tar` 子进程；复制超时时先 kill/wait 子进程，再删除租用容器并补池。两项回归均先复现失败，修复后通过。Docker pool、执行器、Webhook queue/body 测试合计 **65 passed**。负例使用 fake 子进程，未启动新 Docker 容器。
 
 ## R6 最新状态补充（2026-12-03）
 

@@ -205,3 +205,49 @@ def test_archive_failure_reaps_copy_process_and_removes_leased_container(tmp_pat
     assert observed["communicated"] is True
     assert observed["removed"] == [["docker", "rm", "-f", "codepilot-warm-0123456789ab"]]
     assert observed["refilled"] is True
+
+
+def test_copy_timeout_kills_and_reaps_process_before_container_cleanup(tmp_path, monkeypatch):
+    from subprocess import TimeoutExpired
+
+    from codepilot.docker_sandbox_pool import DockerSandboxPool
+
+    observed = {"calls": 0, "killed": False, "removed": [], "refilled": False}
+
+    class FakeStdin:
+        closed = False
+
+        def close(self):
+            self.closed = True
+
+    class FakeCopier:
+        def __init__(self):
+            self.stdin = FakeStdin()
+
+        def communicate(self, timeout=None):
+            observed["calls"] += 1
+            if observed["calls"] == 1:
+                raise TimeoutExpired("docker exec", timeout)
+            return b"", b""
+
+        def kill(self):
+            observed["killed"] = True
+
+    copier = FakeCopier()
+    monkeypatch.setattr("codepilot.docker_sandbox_pool.subprocess.Popen",
+                        lambda *_args, **_kwargs: copier)
+    monkeypatch.setattr("codepilot.docker_sandbox_pool._write_archive", lambda *_args: None)
+
+    pool = DockerSandboxPool.__new__(DockerSandboxPool)
+    pool._lease = lambda _timeout: "codepilot-warm-0123456789ab"
+    pool._docker = lambda args, **_kwargs: observed["removed"].append(args)
+    pool._schedule_refill = lambda: observed.update(refilled=True)
+
+    with pytest.raises(TimeoutExpired):
+        pool.run(tmp_path, [sys.executable, "-m", "pytest"],
+                 docker_python="python", timeout_seconds=3)
+
+    assert observed["calls"] == 2
+    assert observed["killed"] is True
+    assert observed["removed"] == [["docker", "rm", "-f", "codepilot-warm-0123456789ab"]]
+    assert observed["refilled"] is True
