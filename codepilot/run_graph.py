@@ -189,6 +189,13 @@ def _git_patch(workspace: Path, base_commit: str) -> bytes:
     return completed.stdout
 
 
+def _patch_matches_review(reviewed: str, patch: bytes) -> bool:
+    """Compare review text with Git patch while ignoring platform line endings."""
+    expected = patch.decode("utf-8", errors="replace")
+    normalize = lambda value: value.replace("\r\n", "\n").replace("\r", "\n")
+    return normalize(reviewed) == normalize(expected)
+
+
 def _build_graph(
     *,
     database: Path,
@@ -205,9 +212,10 @@ def _build_graph(
         progress = _load_agent_progress(database, state["run_id"])
         if progress and progress.get("done"):
             result = RunResult.model_validate(progress["result"])
-            if result.diff != _git_patch(
-                Path(state["workspace"]), state["base_commit"]
-            ).decode("utf-8", errors="replace"):
+            if not _patch_matches_review(
+                result.diff,
+                _git_patch(Path(state["workspace"]), state["base_commit"]),
+            ):
                 raise WorkspaceError("恢复时工作副本差异与已验证结果不符")
         else:
             result = agent_factory(
@@ -225,7 +233,7 @@ def _build_graph(
         if (
             state.get("apply_to_repo")
             and result.status == "success"
-            and result.diff != patch.decode("utf-8", errors="replace")
+            and not _patch_matches_review(result.diff, patch)
         ):
             result.status = "failed"
             result.failure_type = "policy"
@@ -346,7 +354,7 @@ def _build_graph(
             trace("writeback_finished", state, outcome="stale_patch")
             return {"result": result.model_dump(mode="json"), "delivery": "stale_patch"}
         patch = _git_patch(workspace.path, workspace.base_commit)
-        if result.diff != patch.decode("utf-8", errors="replace"):
+        if not _patch_matches_review(result.diff, patch):
             result.status = "failed"
             result.failure_type = "policy"
             result.error = "补丁完整差异无法被审批预览完整呈现；已拒绝回写"

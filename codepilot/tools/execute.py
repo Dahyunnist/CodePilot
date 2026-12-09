@@ -78,6 +78,7 @@ def run_tests(
     docker_image: str = "codepilot-runner:0.1",
     docker_python: str = "python",
     additional_mounts: tuple[tuple[Path, str], ...] = (),
+    docker_sandbox_pool=None,
 ) -> ToolResult:
     """Run a validated project test command and normalize all outcomes."""
     started = time.perf_counter()
@@ -94,15 +95,16 @@ def run_tests(
 
     container_name: str | None = None
     if execution_mode == "docker":
-        container_name = f"codepilot-{uuid.uuid4().hex[:12]}"
-        normalized = build_docker_command(
-            repo_root,
-            normalized,
-            docker_image,
-            container_name,
-            docker_python=docker_python,
-            additional_mounts=additional_mounts,
-        )
+        if docker_sandbox_pool is None or additional_mounts:
+            container_name = f"codepilot-{uuid.uuid4().hex[:12]}"
+            normalized = build_docker_command(
+                repo_root,
+                normalized,
+                docker_image,
+                container_name,
+                docker_python=docker_python,
+                additional_mounts=additional_mounts,
+            )
     elif execution_mode != "host":
         return ToolResult(
             tool_name="run_tests",
@@ -122,18 +124,38 @@ def run_tests(
             )
         else:
             test_environment["PYTHONPATH"] = str(resolved_root)
-        completed = subprocess.run(
-            normalized,
-            cwd=resolved_root,
-            env=test_environment,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout_seconds,
-            check=False,
-            shell=False,
-        )
+        if execution_mode == "docker" and docker_sandbox_pool is not None and not additional_mounts:
+            try:
+                completed = docker_sandbox_pool.run(
+                    resolved_root, normalized, docker_python=docker_python,
+                    timeout_seconds=timeout_seconds,
+                )
+            except subprocess.TimeoutExpired:
+                raise
+            except (OSError, RuntimeError, TimeoutError):
+                container_name = f"codepilot-{uuid.uuid4().hex[:12]}"
+                normalized = build_docker_command(
+                    resolved_root, normalized, docker_image, container_name,
+                    docker_python=docker_python,
+                )
+                completed = subprocess.run(
+                    normalized, cwd=resolved_root, env=test_environment,
+                    capture_output=True, text=True, encoding="utf-8", errors="replace",
+                    timeout=timeout_seconds, check=False, shell=False,
+                )
+        else:
+            completed = subprocess.run(
+                normalized,
+                cwd=resolved_root,
+                env=test_environment,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout_seconds,
+                check=False,
+                shell=False,
+            )
     except subprocess.TimeoutExpired as exc:
         if container_name:
             try:
@@ -210,6 +232,8 @@ def build_docker_command(
     command = [
         "docker",
         "run",
+        "--pull",
+        "never",
         "--rm",
         "--name",
         container_name,

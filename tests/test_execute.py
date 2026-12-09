@@ -112,6 +112,7 @@ def test_docker_command_has_isolation_and_resource_limits(tmp_path) -> None:
     )
 
     assert command[:2] == ["docker", "run"]
+    assert command[command.index("--pull") + 1] == "never"
     assert command[command.index("--network") + 1] == "none"
     assert "--read-only" in command
     workspace_mount = command[command.index("--mount") + 1]

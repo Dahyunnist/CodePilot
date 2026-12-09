@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "status": "passed",
+  "synthetic_fixture_only": true,
+  "model_calls": 0,
+  "github_api_calls": 0,
+  "docker_image": "codepilot-runner:0.1",
+  "docker_image_id": "sha256:63ab657a3fb781be42c7b5955c3a63b0fd395c938c16d359bbe56bdf861ae9a5",
+  "task_accepted": true,
+  "task_status": "succeeded",
+  "baseline_exit_code": 1,
+  "repaired_exit_code": 0,
+  "container_network_none": true,
+  "container_read_only": true,
+  "pr_status": "ready_for_review",
+  "patch_sha256": "98b731f2977a8ae51d9435f3bdcb53e956accd578143e7743bbb1a2b718fbd7d",
+  "patch_bytes": 157,
+  "pr_summary_exists": true,
+  "mock_receipt": {
+    "provider": "mock_github",
+    "dry_run": true,
+    "external_api_calls": 0,
+    "external_writes": 0
+  },
+  "limits": [
+    "Synthetic one-file repair, not Agent/model performance",
+    "No GitHub API or model request",
+    "Docker network-none flag proves configuration, not host-kernel isolation"
+  ]
+}

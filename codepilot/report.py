@@ -1,5 +1,8 @@
+import json
 from pathlib import Path
+
 from codepilot.schemas import RunResult
+from codepilot.security import redact_sensitive_text
 
 _STATUS = {
     "success": "成功",
@@ -74,4 +77,28 @@ def write_markdown_report(result: RunResult, path: Path) -> Path:
         ])
     body.extend(["", "## Git 差异", "", result.diff.rstrip(), ""])
     path.write_text("\n".join(body), encoding="utf-8")
+    return path
+
+
+def write_json_run_report(result: RunResult, path: Path) -> Path:
+    """Write a bounded machine-readable result for trusted local orchestration."""
+    path = path.resolve()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    test = result.test_result
+    payload = {
+        "schema_version": 1,
+        "status": result.status,
+        "failure_type": result.failure_type,
+        "steps": result.steps,
+        "tokens": result.tokens,
+        "elapsed_ms": result.elapsed_ms,
+        "test": None if test is None else {
+            "passed": test.ok,
+            "exit_code": test.exit_code,
+            "elapsed_ms": test.duration_ms,
+            "error_type": test.error_type,
+        },
+        "agent_diagnosis": redact_sensitive_text(result.final_text)[:2000],
+    }
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return path

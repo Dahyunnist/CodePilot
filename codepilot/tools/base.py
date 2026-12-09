@@ -28,6 +28,7 @@ class ToolContext:
     execution_mode: str = "host"
     docker_image: str = "codepilot-runner:0.1"
     docker_python: str = "python"
+    docker_sandbox_pool: Any | None = None
     read_cache: dict[tuple[str, int, int | None], tuple[str, str]] = field(
         default_factory=dict
     )

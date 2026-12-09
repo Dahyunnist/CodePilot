@@ -41,5 +41,7 @@ reports/traces/
 reports/*/run-state.sqlite*
 reports/cp1-selector-pair/
 reports/cp1-preflight-recheck-*/
+reports/webhook-tasks/
+reports/webhook-tasks.sqlite*
 
 .tmp/

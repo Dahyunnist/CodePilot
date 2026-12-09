@@ -19,6 +19,14 @@ from codepilot.tracing import TraceLogger
 from codepilot.workspace import Workspace, WorkspaceManager
 
 
+def test_patch_review_matches_git_diff_across_line_endings():
+    patch = b"diff --git a/file.txt b/file.txt\r\n+new line\r\n"
+    reviewed = "diff --git a/file.txt b/file.txt\n+new line\n"
+
+    assert run_graph._patch_matches_review(reviewed, patch)
+    assert not run_graph._patch_matches_review(reviewed + "extra", patch)
+
+
 class FakeOtelSpan:
     def __init__(self, name, context, attributes):
         self.name = name

@@ -21,6 +21,34 @@
 
 `ToolRegistry` 负责向模型提供工具 schema，并校验和分发调用。Agent 只在最新完整测试通过后报告成功。外部仓库写回需单独审批和复核。
 
+## GitHub Webhook 与隔离任务队列
+
+构建本地测试 runner 镜像：`docker build --pull=false -f Dockerfile.runner -t codepilot-runner:0.1 .`。基础镜像须已在本机缓存；构建阶段安装项目、pytest、Git 与 tar。普通 CLI 测试容器无网络、只读挂载仓库、使用非 root UID 和资源限额。Webhook warm-pool 容器无网络、只读根文件系统；工作区位于容器专属 tmpfs，不挂载宿主路径。
+
+可选服务入口为 `server/app.py`。在同一个 Python 环境运行 `python -m pip install -e ".[dev,server]"`，再执行 `python -m pytest tests/test_webhook_api.py tests/test_webhook_body.py tests/test_webhook_queue.py -q`。依赖版本范围见 `pyproject.toml`：FastAPI `>=0.115,<1`、HTTPX `>=0.27,<1`、Uvicorn `>=0.34,<1`、pytest `>=8,<10`。配置 `CODEPILOT_GITHUB_WEBHOOK_SECRET`、JSON 对象 `CODEPILOT_REPOSITORY_ALLOWLIST`（仓库名到本地路径），再运行 `uvicorn server.app:app`。`POST /webhooks/github` 验证 `X-Hub-Signature-256`，按 delivery ID 幂等写入 SQLite；`GET /tasks/{task_id}` 返回任务状态。`CODEPILOT_MAX_PENDING_TASKS` 设置 queued backlog 上限，默认 1000，允许范围 1–1,000,000；满载返回 HTTP 429 和 `Retry-After: 1`。容量只计算 queued，不计算 running；任务被 Worker 领取后即可接收新任务。Issue/PR 的受支持动作会进入队列；失败的 `check_run`、`check_suite` 也会触发任务，畸形 CI 嵌套字段返回 400 且不入队。
+
+默认只排队，不启动模型 Worker。明确设置 `CODEPILOT_ENABLE_WEBHOOK_WORKERS=1` 且为每个仓库配置固定 `CODEPILOT_TEST_COMMANDS` 后，最多两个 Worker 会为任务建独立 Git worktree，再调用既有 Agent。Webhook runner 为每个 CLI 进程预热一个测试容器；每次 `run_tests` 租用一只全新容器，流式复制源码快照后执行，测试结束即销毁并后台补池，不跨任务复用。复制会排除 `.env`、凭据目录、私钥文件和本地缓存，并限制快照大小与文件数。归档失败会关闭输入流并回收 `docker exec tar` 子进程；复制超时会终止并回收子进程，再销毁租用容器。该路径通过 `CODEPILOT_WARM_SANDBOX_POOL=1` 启用；池不可用时退回一次性 Docker 容器。普通 CLI 默认也使用一次性 `docker run`。Webhook 进入 `GitHubTaskRunner` 后，会生成 `PR_SUMMARY.md`、完整 `changes.patch` 和本地 dry-run 回执；patch 包括 staged、unstaged 与未跟踪文件，worktree 删除后仍可审阅。PR 摘要的 AST impact 对比 HEAD 与工作树，只列文件限定的新增、修改或删除顶层 Python 定义；它是静态提示，不覆盖动态调用或非 Python 影响。兼容字段 `ast_top_level_symbols` 仍列变更文件中的全部顶层定义。`MockGitHubAPIClient` 不发外部请求、不创建真实 PR、不推送分支或合并。没有明确测试退出码时，PR 摘要标记 not ready。SQLite 任务连接在提交/回滚后显式关闭；worktree 创建失败时 runner 仍尝试清理。Webhook 模块包含在安装包中；部署时须把服务放在身份认证入口之后。
+
+2026-12-08 使用本机缓存的 `python:3.12-slim` 构建 `codepilot-runner:0.1`，未拉取基础镜像。受限容器重点回归 42 项通过；固定脚本模型 CLI 修复实跑经 Docker runner 完成，exit code 0、API 请求 0。温池相关命令、源码过滤、故障回退与队列回归 52 项通过；真实 Docker warm-pool 冒烟 4/4 通过。全套经新池路径运行：396 passed、1 skipped（原生 Windows 路径解析），39.84 秒。另用 1 MiB 以下追踪仓库快照跑冷/热各 5 轮单测对照：一次性容器中位数 1,573 ms，温池中位数 1,095 ms（低 30.36%）；温池初始化 292 ms。两组各 5/5 通过；但温池 P95 为 1,992 ms，冷容器为 1,745 ms，样本不足以证明尾延迟改善。该单测试验只测本机启动/复制路径，不代表真实修复任务吞吐或生产负载；原始数据见[基准报告](docs/learning/docker-sandbox-pool-benchmark-2026-12-08.json)，复跑脚本为 `scripts/benchmark_docker_sandbox_pool.py`。GitHub 提交器仍为本地 mock，不创建真实 PR。Agent 报告没有结构化 `root_cause` 字段时显示 `not_recorded`，不把自由文本冒充根因。
+
+2026-12-09 在同一本机镜像上重新跑冷/热各 5 轮。两组均 5/5 通过；冷容器中位数 1,121 ms，温池 1,195 ms（温池慢 6.56%），P95 分别为 1,225 ms 与 1,907 ms。温池初始化 275 ms 未计入单次值；本轮容器内网络调用 0、模型调用 0。新旧两轮中位数方向相反，不能声称温池有稳定提速；当前微型用例下，源码打包/流式复制成本抵消了容器复用收益。新报告为[2026-12-09 基准](docs/learning/docker-sandbox-pool-benchmark-2026-12-09-r1.json)。
+
+2026-12-09 合成 Webhook 任务 Docker 验收：任务先在基线测试失败，再经隔离 worktree 修复；本机 Docker 容器实际运行测试并通过，配置 `--network none`、只读根文件系统。任务状态 `succeeded`，PR mock dry-run `ready_for_review`，外部 API 调用/写入为 0。报告：[Docker Webhook PR E2E](docs/learning/docker-webhook-pr-e2e-2026-12-09-r1.json)。这是本地合成单文件任务；不证明模型能力、真实 GitHub PR 或宿主内核网络隔离。
+
+2026-12-09 并发 Docker 验收：3 个签名 webhook 任务入队，伪签名请求返回 401；2 个 Worker 同时处理前两项，worktree 与容器名各自唯一且均清理，Docker 配置 `--network none` 和 `--read-only`。两项 Docker 测试 exit code 0、两份 PR dry-run `ready_for_review`，第三任务因双槽饱和留队。报告：[Webhook 并发隔离](docs/learning/docker-webhook-concurrency-2026-12-09-r1.json)。验证使用内存路由调用和合成修复 handler，不含 TCP listener、Agent/模型调用；Docker 参数不证明宿主内核级隔离。
+
+SQLite 队列重启回归：创建新 `TaskStore` 后，已入队任务仍可查询；重复 delivery ID 返回原 task，不重复建单。Webhook queue/body 定向测试 36 passed；宿主 Python 3.14 FastAPI/TestClient 合同 6/6 passed，覆盖 HMAC、allowlist、任务状态和默认关闭 Worker。并发 Docker 证据仍只覆盖内存路由与合成 handler，不代表并发 TCP/ASGI、真实 Agent 或生产流量验收。
+
+ASGI 并发/满载回归：`python -m unittest tests.test_webhook_api_asgi -v` 用 HTTPX `ASGITransport` 并发提交 3 个签名请求并拒绝伪签名；两个 Worker 槽满时第三项留在 SQLite。队列满载返回 429 和 `Retry-After: 1`；Worker 领取任务释放 queued 槽后，重试成功。测试不启动 TCP，不代表真实容器并发、Agent 或外部 GitHub 验收。
+
+同日独立复跑 r2 也为冷/热各 5/5 通过：冷中位数 968 ms、P95 1,352 ms；热池中位数 1,211 ms、P95 3,724 ms，热池中位数慢 25.08%。r1、r2 均未观察到该微型负载上的热池提速；小样本不能外推到更重任务。报告：[r2](docs/learning/docker-sandbox-pool-benchmark-2026-12-09-r2.json)。
+
+CLI 可用 `--result-json <path>` 输出有界机器摘要，Webhook runner 用该文件读取测试退出码、用量和耗时，不再解析本地化终端文本。摘要中的 Agent 说明经过常见密钥格式脱敏，并标为未核实；没有结构化根因时仍显示 `not_recorded`，不会把自由文本冒充根因。
+
+Docker runner 使用 `--pull never`：启用 Worker 前需预先构建或拉取可信镜像。任务启动时不会让 Docker 临时下载缺失镜像。
+
+2026-12-09 离线 Docker 回归：本地 `codepilot-runner:0.1` 镜像（Linux/amd64，`sha256:63ab657a3fb781be42c7b5955c3a63b0fd395c938c16d359bbe56bdf861ae9a5`），`--network none`、只读 checkout、容器内 `/tmp` 可写副本、`--rm`。安全测试集结果 **391 passed、1 skipped、15 deselected，28.13 秒**；排除项为 2 项读取 private gold、1 项加载仓库 `.env`、11 项把临时目录固定写到只读 checkout，以及 1 项依赖缺失 CP2 manifest 的测试。另把这 11 项在可写副本中单独运行，**11 passed、23 deselected，0.42 秒**。首次只读挂载全跑时，这 11 项因路径权限失败，另 1 项因 manifest 缺失失败；之后分别在可写副本通过和按缺失物料排除。跳过项需要原生 Windows 路径解析。没有模型、网络、Docker socket 或 GitHub 调用。可复核汇总见[离线 Docker 安全测试报告](docs/learning/docker-offline-safe-suite-2026-12-09-r1.json)。这些结果不覆盖被排除测试，也不等同 TCP、生产容器隔离或真实 GitHub 验收。
+
 ## 环境准备
 
 需要 Python 3.11 或更高版本，以及 Docker Desktop Linux 容器模式。
@@ -44,10 +72,10 @@ LLM_MAX_COMPLETION_TOKENS=1024
 
 `.env` 已被 Git 忽略。不要把密钥放入命令行、测试容器或提交内容。API 请求会产生费用。
 
-首次运行 Docker 测试前构建受限镜像：
+首次运行 Docker 测试前构建受限镜像（需本机已有 `python:3.12-slim`）：
 
 ```powershell
-docker build -f docker\runner.Dockerfile -t codepilot-runner:0.1 .
+docker build --pull=false -f Dockerfile.runner -t codepilot-runner:0.1 .
 ```
 
 ## 运行 Agent
