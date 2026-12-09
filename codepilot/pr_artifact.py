@@ -77,6 +77,45 @@ def _changed_symbols(repo: Path, files: list[str]) -> list[str]:
     return sorted(symbols)
 
 
+def _changed_ast_impact(repo: Path, files: list[str]) -> list[str]:
+    """Return changed top-level Python definitions, qualified by file path."""
+    impact: set[str] = set()
+    for name in files:
+        if not name.endswith(".py"):
+            continue
+        current_path = repo / name
+        if current_path.is_symlink():
+            continue
+        try:
+            current_source = current_path.read_text(encoding="utf-8") if current_path.is_file() else ""
+        except (OSError, UnicodeError):
+            continue
+
+        base = subprocess.run(
+            ["git", "show", f"HEAD:{name}"], cwd=repo, capture_output=True,
+            text=True, encoding="utf-8", errors="replace", timeout=20, check=False)
+        base_source = base.stdout if base.returncode == 0 else ""
+        try:
+            before_tree = ast.parse(base_source)
+            after_tree = ast.parse(current_source)
+        except SyntaxError:
+            continue
+
+        def definitions(tree: ast.Module) -> dict[str, str]:
+            return {
+                node.name: ast.dump(node, include_attributes=False)
+                for node in tree.body
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+            }
+
+        before = definitions(before_tree)
+        after = definitions(after_tree)
+        for symbol in before.keys() | after.keys():
+            if before.get(symbol) != after.get(symbol):
+                impact.add(f"{name}:{symbol}")
+    return sorted(impact)
+
+
 def _root_cause_from_report(run_report: dict[str, Any] | None) -> str:
     """Accept only a structured root_cause string; never infer it from free text."""
     if not isinstance(run_report, dict):
@@ -122,6 +161,7 @@ def build_pr_summary(repo: Path, *, task_id: str, instruction: str, exit_code: i
                             if isinstance(run_report, dict) else ""),
         "changed_files": changed,
         "ast_top_level_symbols": _changed_symbols(repo, changed),
+        "ast_impact": _changed_ast_impact(repo, changed),
         "diff_summary": diffstat.strip(),
         "diff_sha256": hashlib.sha256(patch.encode("utf-8")).hexdigest(),
         "patch_artifact": patch_path.name,
@@ -137,7 +177,7 @@ def build_pr_summary(repo: Path, *, task_id: str, instruction: str, exit_code: i
                 f"- Root cause: {summary['root_cause']}",
                 f"- Agent diagnosis (unverified): {summary['agent_diagnosis'] or 'not recorded'}",
                 f"- Files: {', '.join(changed) or 'none'}",
-                f"- AST symbols: {', '.join(summary['ast_top_level_symbols']) or 'none'}",
+                f"- AST impact (changed top-level definitions): {', '.join(summary['ast_impact']) or 'none'}",
                 f"- Docker test exit code: {exit_code if exit_code is not None else 'not recorded'}",
                 f"- Agent CLI exit code: {cli_exit_code if cli_exit_code is not None else 'not recorded'}",
                 f"- Tokens: {token_count if token_count is not None else 'not recorded'}",

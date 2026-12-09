@@ -306,6 +306,37 @@ def test_pr_artifact_builder_only_writes_local_dry_run(tmp_path):
     assert receipt["external_writes"] == 0
 
 
+def test_pr_artifact_ast_impact_reports_changed_and_removed_definitions_only(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", str(repo)], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(repo), "-c", "user.name=Test", "-c",
+                    "user.email=test@example.invalid", "commit", "--allow-empty", "-m", "base"],
+                   check=True, capture_output=True)
+    module = repo / "module.py"
+    module.write_text(
+        "def changed():\n    return 1\n\n"
+        "def untouched():\n    return 2\n\n"
+        "def removed():\n    return 3\n",
+        encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "module.py"], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(repo), "-c", "user.name=Test", "-c",
+                    "user.email=test@example.invalid", "commit", "-m", "base module"],
+                   check=True, capture_output=True)
+
+    module.write_text(
+        "def changed():\n    return 10\n\n"
+        "def untouched():\n    return 2\n",
+        encoding="utf-8")
+    result = build_pr_summary(repo, task_id="ast-impact", instruction="synthetic",
+                              exit_code=0, output_dir=tmp_path / "artifact")
+
+    assert result["ast_impact"] == ["module.py:changed", "module.py:removed"]
+    markdown = (tmp_path / "artifact" / "PR_SUMMARY.md").read_text(encoding="utf-8")
+    assert "AST impact (changed top-level definitions): module.py:changed, module.py:removed" in markdown
+    assert "module.py:untouched" not in markdown
+
+
 def test_pr_artifact_preserves_staged_and_untracked_changes(tmp_path):
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -326,6 +357,7 @@ def test_pr_artifact_preserves_staged_and_untracked_changes(tmp_path):
     patch = (output / "changes.patch").read_text(encoding="utf-8")
     assert result["status"] == "ready_for_review"
     assert result["changed_files"] == ["staged.py", "new_module.py"]
+    assert result["ast_impact"] == ["new_module.py:added", "staged.py:staged"]
     assert "def staged()" in patch and "def added()" in patch
     assert "Untracked files: new_module.py" in result["diff_summary"]
     assert "added" in result["ast_top_level_symbols"]

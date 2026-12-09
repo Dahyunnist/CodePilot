@@ -53,3 +53,7 @@ python -m pytest tests/test_cp12_agent_mock_preflight.py tests/test_live_fixture
 ## 离线 Docker 安全测试补充（2026-12-09）
 
 本机 Linux/amd64 镜像 `codepilot-runner:0.1`（`sha256:63ab657a3fb781be42c7b5955c3a63b0fd395c938c16d359bbe56bdf861ae9a5`）以 `--network none`、只读 checkout、容器 `--rm` 运行。安全测试集合 **391 passed、1 skipped、15 deselected，28.13 秒**。15 项排除为：两项读取人工 private gold、一项加载仓库 `.env`、11 项把临时目录固定写到 `/workspace`、一项依赖当前树缺失的 CP2 manifest。11 个写路径用例随后在容器 `/tmp` 可写副本中 **11 passed、23 deselected，0.42 秒**。副本仅含 `codepilot/`、`server/`、`tests/` 与 `pyproject.toml`，排除 `.env`、gold、`.git` 和 `.tmp`；checkout 挂载只读，未挂载 Docker socket。初次只读全跑的 12 项失败分别由只读路径和缺失 manifest 导致；11 项已在可写副本通过，CP2 manifest 用例仍因物料缺失而排除。完整汇总见 `docs/learning/docker-offline-safe-suite-2026-12-09-r1.json`。该证据不涵盖 15 项，也不证明 TCP、生产内核隔离或真实 GitHub PR。
+
+## PR Artifact AST 影响范围修正（2026-12-09）
+
+复核发现旧摘要把变更文件中的所有顶层定义都显示为 AST 影响范围。现在增加 `ast_impact`：逐个 Python 文件比较 `HEAD` 与工作树 AST，只列新增、修改或删除的顶层函数、异步函数和类，并使用 `文件:定义` 限定来源。旧 `ast_top_level_symbols` 字段保留兼容，不再用于摘要中的影响说明。回归覆盖新增、修改、删除与未变化定义；本地 Docker 离线专项 `tests/test_webhook_queue.py -k 'pr_artifact or pr_summary or pr_builder'` 为 **9 passed、17 deselected，0.15 秒**。该静态范围不含调用图、动态派发或非 Python 影响；未调用模型、GitHub、Docker socket 或外网。
