@@ -11,7 +11,13 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from codepilot.pr_artifact import MockGitHubAPIClient, build_pr_summary
-from codepilot.webhook import TaskStore, task_from_github_event, verify_github_signature
+from codepilot.webhook import (
+    DEFAULT_MAX_PENDING_TASKS,
+    TaskQueueFullError,
+    TaskStore,
+    task_from_github_event,
+    verify_github_signature,
+)
 from codepilot.webhook_runner import GitHubTaskRunner, GitWorktreeManager
 from codepilot.webhook_worker import TaskWorker
 
@@ -143,6 +149,91 @@ def test_task_and_delivery_idempotency_survive_store_recreation(tmp_path):
     assert restored["status"] == "queued"
     assert duplicate["task_id"] == original["task_id"]
     assert duplicate_created is False
+
+
+def test_queue_capacity_is_bounded_under_concurrent_arrivals(tmp_path):
+    store = TaskStore(tmp_path / "bounded-concurrent.sqlite", max_pending_tasks=3)
+
+    def enqueue(index):
+        try:
+            task, created = store.enqueue(
+                delivery_id=f"bounded-{index}", event="issues", repository="org/repo",
+                instruction=f"synthetic queued task {index}")
+            return "accepted", task["task_id"], created
+        except TaskQueueFullError:
+            return "full", None, False
+
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        results = list(pool.map(enqueue, range(24)))
+
+    assert sum(result[0] == "accepted" for result in results) == 3
+    assert sum(result[0] == "full" for result in results) == 21
+    assert sum(result[2] for result in results) == 3
+    with store._connect() as connection:
+        assert connection.execute(
+            "SELECT COUNT(*) FROM webhook_tasks WHERE status='queued'"
+        ).fetchone()[0] == 3
+
+
+def test_full_queue_preserves_duplicates_and_accepts_after_claim(tmp_path):
+    store = TaskStore(tmp_path / "bounded-release.sqlite", max_pending_tasks=1)
+    original, created = store.enqueue(
+        delivery_id="bounded-original", event="issues", repository="org/repo",
+        instruction="synthetic original task")
+    assert created is True
+
+    duplicate, duplicate_created = store.enqueue(
+        delivery_id="bounded-original", event="issues", repository="org/repo",
+        instruction="synthetic original task")
+    assert duplicate["task_id"] == original["task_id"]
+    assert duplicate_created is False
+    try:
+        store.enqueue(delivery_id="bounded-overflow", event="issues", repository="org/repo",
+                      instruction="synthetic overflow task")
+    except TaskQueueFullError:
+        pass
+    else:
+        raise AssertionError("full durable queue accepted a new delivery")
+
+    claimed = store.claim_next()
+    assert claimed["task_id"] == original["task_id"]
+    replacement, replacement_created = store.enqueue(
+        delivery_id="bounded-after-claim", event="issues", repository="org/repo",
+        instruction="synthetic replacement task")
+    assert replacement_created is True
+    assert replacement["status"] == "queued"
+    assert store.get(original["task_id"])["status"] == "running"
+
+
+def test_queue_capacity_and_pending_rows_survive_store_restart(tmp_path):
+    database = tmp_path / "bounded-restart.sqlite"
+    first_store = TaskStore(database, max_pending_tasks=1)
+    original, _ = first_store.enqueue(
+        delivery_id="restart-original", event="issues", repository="org/repo",
+        instruction="synthetic persisted task")
+
+    restarted_store = TaskStore(database, max_pending_tasks=1)
+    assert restarted_store.get(original["task_id"])["status"] == "queued"
+    try:
+        restarted_store.enqueue(delivery_id="restart-overflow", event="issues",
+                                repository="org/repo", instruction="synthetic overflow")
+    except TaskQueueFullError:
+        pass
+    else:
+        raise AssertionError("queue limit was not applied after store restart")
+
+    assert TaskStore(database).max_pending_tasks == DEFAULT_MAX_PENDING_TASKS
+    claimed = restarted_store.claim_next()
+    assert claimed["task_id"] == original["task_id"]
+    accepted, created = restarted_store.enqueue(
+        delivery_id="restart-after-claim", event="issues", repository="org/repo",
+        instruction="synthetic after restart capacity release")
+    assert created is True
+    assert accepted["status"] == "queued"
+
+
+def test_default_queue_capacity_remains_compatible(tmp_path):
+    assert TaskStore(tmp_path / "default-capacity.sqlite").max_pending_tasks == 1_000
 
 
 def test_concurrent_duplicate_deliveries_create_one_row(tmp_path):

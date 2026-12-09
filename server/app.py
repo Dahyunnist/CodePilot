@@ -11,7 +11,9 @@ from typing import Mapping
 from fastapi import FastAPI, HTTPException, Request
 
 from codepilot.webhook import (
+    DEFAULT_MAX_PENDING_TASKS,
     TaskStore,
+    TaskQueueFullError,
     WebhookPayloadTooLarge,
     read_bounded_webhook_body,
     task_from_github_event,
@@ -72,8 +74,11 @@ def create_app(*, secret: str, task_store: TaskStore,
         if task is None:
             return {"accepted": False, "reason": "event_ignored"}
         instruction, normalized_event = task
-        record, created = task_store.enqueue(delivery_id=delivery, event=normalized_event,
-                                              repository=repo_name, instruction=instruction)
+        try:
+            record, created = task_store.enqueue(delivery_id=delivery, event=normalized_event,
+                                                  repository=repo_name, instruction=instruction)
+        except TaskQueueFullError:
+            raise HTTPException(429, "task queue is full", headers={"Retry-After": "1"}) from None
         return {"accepted": True, "duplicate_delivery": not created, "task": record}
 
     @app.get("/tasks/{task_id}")
@@ -92,6 +97,11 @@ def create_app(*, secret: str, task_store: TaskStore,
 def app_from_environment() -> FastAPI:
     secret = os.environ.get("CODEPILOT_GITHUB_WEBHOOK_SECRET", "")
     store_path = Path(os.environ.get("CODEPILOT_TASK_DB", "reports/webhook-tasks.sqlite"))
+    try:
+        max_pending_tasks = int(os.environ.get(
+            "CODEPILOT_MAX_PENDING_TASKS", str(DEFAULT_MAX_PENDING_TASKS)))
+    except ValueError:
+        raise RuntimeError("CODEPILOT_MAX_PENDING_TASKS must be an integer") from None
     raw = os.environ.get("CODEPILOT_REPOSITORY_ALLOWLIST", "")
     try:
         repositories = json.loads(raw)
@@ -100,7 +110,7 @@ def app_from_environment() -> FastAPI:
     if not isinstance(repositories, dict):
         raise RuntimeError("CODEPILOT_REPOSITORY_ALLOWLIST must be a JSON object")
     repo_paths = {name: Path(path) for name, path in repositories.items()}
-    store = TaskStore(store_path)
+    store = TaskStore(store_path, max_pending_tasks=max_pending_tasks)
     worker = None
     if os.environ.get("CODEPILOT_ENABLE_WEBHOOK_WORKERS") == "1":
         from codepilot.webhook_runner import GitHubTaskRunner

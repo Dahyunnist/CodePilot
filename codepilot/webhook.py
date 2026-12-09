@@ -15,6 +15,12 @@ from typing import Any, AsyncIterable, Iterator
 
 MAX_PAYLOAD_BYTES = 256_000
 MAX_TASK_CHARS = 20_000
+DEFAULT_MAX_PENDING_TASKS = 1_000
+MAX_PENDING_TASKS_LIMIT = 1_000_000
+
+
+class TaskQueueFullError(RuntimeError):
+    """Raised when the durable queue reached its configured pending-task limit."""
 
 
 class WebhookPayloadTooLarge(ValueError):
@@ -99,8 +105,12 @@ def task_from_github_event(event: str, payload: dict[str, Any]) -> tuple[str, st
 
 
 class TaskStore:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, *, max_pending_tasks: int = DEFAULT_MAX_PENDING_TASKS):
+        if (isinstance(max_pending_tasks, bool) or not isinstance(max_pending_tasks, int)
+                or not 1 <= max_pending_tasks <= MAX_PENDING_TASKS_LIMIT):
+            raise ValueError("max_pending_tasks must be between 1 and 1000000")
         self.path = path.resolve()
+        self.max_pending_tasks = max_pending_tasks
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as connection:
             connection.execute("""CREATE TABLE IF NOT EXISTS webhook_tasks (
@@ -135,10 +145,17 @@ class TaskStore:
             raise ValueError("task instruction exceeds the size limit")
         now = time.time()
         with self._connect() as connection:
+            # Serialize duplicate lookup, capacity check, and insert across processes.
+            connection.execute("BEGIN IMMEDIATE")
             existing = connection.execute("SELECT * FROM webhook_tasks WHERE delivery_id=?",
                                           (delivery_id,)).fetchone()
             if existing:
                 return self._row(existing), False
+            queued = connection.execute(
+                "SELECT COUNT(*) FROM webhook_tasks WHERE status='queued'"
+            ).fetchone()[0]
+            if queued >= self.max_pending_tasks:
+                raise TaskQueueFullError("webhook task queue is full")
             task_id = uuid.uuid4().hex
             try:
                 connection.execute("INSERT INTO webhook_tasks(task_id,delivery_id,event,repository,instruction,status,created_at,updated_at) "

@@ -4,20 +4,40 @@ import asyncio
 import hashlib
 import hmac
 import json
+import os
 import queue
 import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import httpx
 
 from codepilot.webhook import TaskStore
 from codepilot.webhook_worker import TaskWorker
-from server.app import create_app
+from server.app import app_from_environment, create_app
 
 
 class WebhookAsgiConcurrencyTests(unittest.TestCase):
+    def test_app_reads_pending_queue_limit_from_environment(self):
+        temp_root = Path(__file__).resolve().parents[1] / ".tmp"
+        temp_root.mkdir(exist_ok=True)
+        temp_dir = Path(tempfile.mkdtemp(prefix="webhook-asgi-config-", dir=temp_root))
+        repository = temp_dir / "repo"
+        repository.mkdir()
+        environment = {
+            "CODEPILOT_GITHUB_WEBHOOK_SECRET": "config-test-secret",
+            "CODEPILOT_TASK_DB": str(temp_dir / "tasks.sqlite"),
+            "CODEPILOT_REPOSITORY_ALLOWLIST": json.dumps({"example/repo": str(repository)}),
+            "CODEPILOT_MAX_PENDING_TASKS": "2",
+            "CODEPILOT_ENABLE_WEBHOOK_WORKERS": "0",
+        }
+        with mock.patch.dict(os.environ, environment):
+            app = app_from_environment()
+        self.assertEqual(app.state.task_store.max_pending_tasks, 2)
+        self.assertIsNone(app.state.worker)
+
     def test_concurrent_webhooks_keep_tasks_when_worker_slots_are_full(self):
         temp_root = Path(__file__).resolve().parents[1] / ".tmp"
         temp_root.mkdir(exist_ok=True)
@@ -110,3 +130,51 @@ class WebhookAsgiConcurrencyTests(unittest.TestCase):
         final_statuses = [store.get(task_id)["status"] for task_id in task_ids]
         self.assertEqual(final_statuses.count("succeeded"), 2)
         self.assertEqual(final_statuses.count("queued"), 1)
+
+    def test_full_queue_returns_retryable_429_and_accepts_after_slot_is_claimed(self):
+        temp_root = Path(__file__).resolve().parents[1] / ".tmp"
+        temp_root.mkdir(exist_ok=True)
+        temp_dir = Path(tempfile.mkdtemp(prefix="webhook-asgi-full-", dir=temp_root))
+        repository = temp_dir / "repo"
+        repository.mkdir()
+        secret = "asgi-capacity-secret"
+        store = TaskStore(temp_dir / "tasks.sqlite", max_pending_tasks=1)
+        existing, _ = store.enqueue(
+            delivery_id="already-queued", event="issues", repository="example/repo",
+            instruction="synthetic task occupying queue")
+        app = create_app(secret=secret, task_store=store,
+                         repositories={"example/repo": repository})
+        transport = httpx.ASGITransport(app=app)
+
+        payload = {
+            "action": "opened",
+            "repository": {"full_name": "example/repo"},
+            "issue": {"title": "retry after full", "body": "synthetic capacity check"},
+        }
+        body = json.dumps(payload).encode("utf-8")
+        signature = "sha256=" + hmac.new(
+            secret.encode("utf-8"), body, hashlib.sha256
+        ).hexdigest()
+        headers = {
+            "X-Hub-Signature-256": signature,
+            "X-GitHub-Delivery": "retry-after-capacity",
+            "X-GitHub-Event": "issues",
+        }
+
+        async def scenario():
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                full = await client.post("/webhooks/github", content=body, headers=headers)
+                self.assertEqual(full.status_code, 429)
+                self.assertEqual(full.headers.get("retry-after"), "1")
+                self.assertEqual(store.get(existing["task_id"])["status"], "queued")
+
+                claimed = store.claim_next()
+                self.assertEqual(claimed["task_id"], existing["task_id"])
+                retried = await client.post("/webhooks/github", content=body, headers=headers)
+                self.assertEqual(retried.status_code, 202)
+                self.assertTrue(retried.json()["accepted"])
+                status = await client.get(f"/tasks/{retried.json()['task']['task_id']}")
+                self.assertEqual(status.status_code, 200)
+                self.assertEqual(status.json()["status"], "queued")
+
+        asyncio.run(scenario())
