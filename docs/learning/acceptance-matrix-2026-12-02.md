@@ -9,7 +9,7 @@
 | S4 评分与 scripted Skill 合同 | 评分隔离、manifest 合同、两类 CLI Skill fixture 测试 | 离线合同已验；真实效果对照未验 | 冻结独立任务与基线，提供可核对预算后执行配对模型实验 |
 | CP12 合成校准 | 固定 manifest SHA；公开合成 12 题 baseline 12/12 fail、人工 oracle 12/12 pass；mock Agent 报告 12/12 通过 | 校准通过；非盲、非模型成绩 | 不可作为 live benchmark；模型评估需独立盲题与当前预算证明 |
 | CP12 live runner/报告 | `scripts/run_cp12_real_model.py`、R6 脱敏报告与逐题指标；R6 为 2/12 Agent 成功、9 模型失败、1 预算拦截，12/12 fixture tests 通过 | 已运行；总体未通过 | 保留失败与诊断；不要把 fixture test pass 当 Agent 成功 |
-| Webhook API 与持久队列 | 宿主 Python 3.14 的真实 FastAPI/TestClient unittest 6/6 通过、0.555 秒；NN 队列/请求体测试 32 passed；新建 TaskStore 实例后任务状态和 delivery 幂等性仍保留 | HMAC 拒签/验签、allowlist、GET 状态、默认关闭 Worker、SQLite 重启持久化均有回归；另有签名 Webhook→双 Worker→隔离 worktree/真实 Docker 容器→mock PR 的合成并发报告 | 并发 Docker 验收走内存路由与合成 handler；未覆盖并发 TCP/ASGI 服务、真实 Agent/模型、真实 GitHub PR，也不构成宿主内核隔离证明 |
+| Webhook API 与持久队列 | Python 3.14 FastAPI/TestClient unittest 6/6；HTTPX ASGITransport 并发路由 unittest 1/1；NN queue/body pytest 32 passed；SQLite 重启后任务与 delivery 幂等仍有效 | HMAC、allowlist、GET 状态、默认关闭 Worker、并发收件、Worker 双槽饱和时第三项留在 SQLite 队列均有测试；另有签名 Webhook→双 Worker→worktree/真实 Docker 容器→mock PR 合成并发报告 | ASGI 测试不启 TCP；队列没有最大深度/拒绝策略；并发 Docker 使用合成 handler，不含真实 Agent/模型、真实 GitHub PR，也不证明宿主内核隔离 |
 | 真实费用/余额 | R6 报告成本 ¥0.523845；本地 ledger 显示剩余 cap ¥3.69957773、无 pending run；余额凭证不提交 | 该轮已核销；后续运行需重新预检 | 每次运行前核 ledger、实时余额和峰值 reserve；不复用旧余额证明 |
 
 ## 当前 runner 的 blocked 行为

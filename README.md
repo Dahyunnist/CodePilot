@@ -25,7 +25,7 @@
 
 构建本地测试 runner 镜像：`docker build --pull=false -f Dockerfile.runner -t codepilot-runner:0.1 .`。基础镜像须已在本机缓存；构建阶段安装项目、pytest、Git 与 tar。普通 CLI 测试容器无网络、只读挂载仓库、使用非 root UID 和资源限额。Webhook warm-pool 容器无网络、只读根文件系统；工作区位于容器专属 tmpfs，不挂载宿主路径。
 
-可选服务入口为 `server/app.py`。在同一个 Python 环境运行 `python -m pip install -e ".[dev,server]"`，再执行 `python -m pytest tests/test_webhook_api.py tests/test_webhook_body.py tests/test_webhook_queue.py -q`。依赖版本范围见 `pyproject.toml`：FastAPI `>=0.115,<1`、Uvicorn `>=0.34,<1`、pytest `>=8,<10`。配置 `CODEPILOT_GITHUB_WEBHOOK_SECRET`、JSON 对象 `CODEPILOT_REPOSITORY_ALLOWLIST`（仓库名到本地路径），再运行 `uvicorn server.app:app`。`POST /webhooks/github` 验证 `X-Hub-Signature-256`，按 delivery ID 幂等写入 SQLite；`GET /tasks/{task_id}` 返回任务状态。Issue/PR 的受支持动作会进入队列；失败的 `check_run`、`check_suite` 也会触发任务，畸形 CI 嵌套字段返回 400 且不入队。
+可选服务入口为 `server/app.py`。在同一个 Python 环境运行 `python -m pip install -e ".[dev,server]"`，再执行 `python -m pytest tests/test_webhook_api.py tests/test_webhook_body.py tests/test_webhook_queue.py -q`。依赖版本范围见 `pyproject.toml`：FastAPI `>=0.115,<1`、HTTPX `>=0.27,<1`、Uvicorn `>=0.34,<1`、pytest `>=8,<10`。配置 `CODEPILOT_GITHUB_WEBHOOK_SECRET`、JSON 对象 `CODEPILOT_REPOSITORY_ALLOWLIST`（仓库名到本地路径），再运行 `uvicorn server.app:app`。`POST /webhooks/github` 验证 `X-Hub-Signature-256`，按 delivery ID 幂等写入 SQLite；`GET /tasks/{task_id}` 返回任务状态。Issue/PR 的受支持动作会进入队列；失败的 `check_run`、`check_suite` 也会触发任务，畸形 CI 嵌套字段返回 400 且不入队。
 
 默认只排队，不启动模型 Worker。明确设置 `CODEPILOT_ENABLE_WEBHOOK_WORKERS=1` 且为每个仓库配置固定 `CODEPILOT_TEST_COMMANDS` 后，最多两个 Worker 会为任务建独立 Git worktree，再调用既有 Agent。Webhook runner 为每个 CLI 进程预热一个测试容器；每次 `run_tests` 租用一只全新容器，流式复制源码快照后执行，测试结束即销毁并后台补池，不跨任务复用。复制会排除 `.env`、凭据目录、私钥文件和本地缓存，并限制快照大小与文件数。归档失败会关闭输入流并回收 `docker exec tar` 子进程；复制超时会终止并回收子进程，再销毁租用容器。该路径通过 `CODEPILOT_WARM_SANDBOX_POOL=1` 启用；池不可用时退回一次性 Docker 容器。普通 CLI 默认也使用一次性 `docker run`。Webhook 进入 `GitHubTaskRunner` 后，会生成 `PR_SUMMARY.md`、完整 `changes.patch` 和本地 dry-run 回执；patch 包括 staged、unstaged 与未跟踪文件，worktree 删除后仍可审阅。`MockGitHubAPIClient` 不发外部请求、不创建真实 PR、不推送分支或合并。没有明确测试退出码时，PR 摘要标记 not ready。SQLite 任务连接在提交/回滚后显式关闭；worktree 创建失败时 runner 仍尝试清理。Webhook 模块包含在安装包中；部署时须把服务放在身份认证入口之后。
 
@@ -38,6 +38,8 @@
 2026-12-09 并发 Docker 验收：3 个签名 webhook 任务入队，伪签名请求返回 401；2 个 Worker 同时处理前两项，worktree 与容器名各自唯一且均清理，Docker 配置 `--network none` 和 `--read-only`。两项 Docker 测试 exit code 0、两份 PR dry-run `ready_for_review`，第三任务因双槽饱和留队。报告：[Webhook 并发隔离](docs/learning/docker-webhook-concurrency-2026-12-09-r1.json)。验证使用内存路由调用和合成修复 handler，不含 TCP listener、Agent/模型调用；Docker 参数不证明宿主内核级隔离。
 
 SQLite 队列重启回归：创建新 `TaskStore` 后，已入队任务仍可查询；重复 delivery ID 返回原 task，不重复建单。Webhook queue/body 定向测试 32 passed；宿主 Python 3.14 FastAPI/TestClient 合同 6/6 passed（0.555 秒），覆盖 HMAC、allowlist、任务状态和默认关闭 Worker。并发 Docker 证据仍只覆盖内存路由与合成 handler，不代表并发 TCP/ASGI、真实 Agent 或生产流量验收。
+
+ASGI 并发路由回归：`python -m unittest tests.test_webhook_api_asgi -v` 用 HTTPX `ASGITransport` 并发提交 3 个签名请求，拒绝伪签名；SQLite 均保存任务，两个 Worker 槽满时第三项保持 queued，`GET /tasks/{id}` 返回 running/queued 状态。宿主 Python 3.14 实测 1/1 通过。队列没有最大深度或满载拒绝策略；此测试只验证 Worker 槽饱和时不丢任务，不代表 HTTP TCP、真实容器并发、Agent 或外部 GitHub 验收。
 
 同日独立复跑 r2 也为冷/热各 5/5 通过：冷中位数 968 ms、P95 1,352 ms；热池中位数 1,211 ms、P95 3,724 ms，热池中位数慢 25.08%。r1、r2 均未观察到该微型负载上的热池提速；小样本不能外推到更重任务。报告：[r2](docs/learning/docker-sandbox-pool-benchmark-2026-12-09-r2.json)。
 
