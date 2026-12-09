@@ -36,6 +36,8 @@ python -m pytest tests/test_cp12_agent_mock_preflight.py tests/test_live_fixture
 
 同日另一独立 5+5 轮 r2：冷中位数 968 ms、P95 1,352 ms；温池中位数 1,211 ms、P95 3,724 ms；温池慢 25.08%。两次新复跑都没有显示微型 smoke 用例提速；样本不代表生产工作负载。报告：`docs/learning/docker-sandbox-pool-benchmark-2026-12-09-r2.json`。
 
+同日补充温池归档失败恢复：若宿主源码归档在写入 `docker exec tar` stdin 时失败，关闭 stdin 后必须回收/终止该子进程，并删除已租用容器；回归先复现为子进程未回收，修复后通过。相关 Docker pool、执行器、Webhook queue/body 测试合计 **64 passed**。未启动新 Docker 容器进行本次负例测试。
+
 ## R6 最新状态补充（2026-12-03）
 
 验收矩阵其他旧段落保留当时记录。R6 详细聚合及不可计算指标见 README 与 `cp12-real-model-failure-analysis-2026-12-02.md`；该结果仍是公开合成题上的非盲评测，不代表生产泛化。

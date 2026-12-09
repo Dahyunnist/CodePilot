@@ -159,3 +159,49 @@ def test_run_tests_falls_back_to_disposable_container_on_pool_error(tmp_path, mo
     assert result.ok is True
     assert observed["command"][0:2] == ["docker", "run"]
     assert "--network" in observed["command"]
+
+
+def test_archive_failure_reaps_copy_process_and_removes_leased_container(tmp_path, monkeypatch):
+    from codepilot.docker_sandbox_pool import DockerSandboxPool
+
+    observed = {"communicated": False, "removed": [], "refilled": False}
+
+    class FakeStdin:
+        closed = False
+
+        def close(self):
+            self.closed = True
+
+    class FakeCopier:
+        def __init__(self):
+            self.stdin = FakeStdin()
+            self.returncode = None
+
+        def communicate(self, timeout):
+            assert timeout == 60
+            assert self.stdin.closed
+            observed["communicated"] = True
+            self.returncode = 0
+            return b"", b""
+
+        def kill(self):
+            self.returncode = -9
+
+    copier = FakeCopier()
+    monkeypatch.setattr("codepilot.docker_sandbox_pool.subprocess.Popen",
+                        lambda *_args, **_kwargs: copier)
+    monkeypatch.setattr("codepilot.docker_sandbox_pool._write_archive",
+                        lambda *_args: (_ for _ in ()).throw(ValueError("synthetic archive failure")))
+
+    pool = DockerSandboxPool.__new__(DockerSandboxPool)
+    pool._lease = lambda _timeout: "codepilot-warm-0123456789ab"
+    pool._docker = lambda args, **_kwargs: observed["removed"].append(args)
+    pool._schedule_refill = lambda: observed.update(refilled=True)
+
+    with pytest.raises(ValueError, match="synthetic archive failure"):
+        pool.run(tmp_path, [sys.executable, "-m", "pytest"],
+                 docker_python="python", timeout_seconds=3)
+
+    assert observed["communicated"] is True
+    assert observed["removed"] == [["docker", "rm", "-f", "codepilot-warm-0123456789ab"]]
+    assert observed["refilled"] is True
