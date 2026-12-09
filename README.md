@@ -47,6 +47,8 @@ CLI 可用 `--result-json <path>` 输出有界机器摘要，Webhook runner 用�
 
 Docker runner 使用 `--pull never`：启用 Worker 前需预先构建或拉取可信镜像。任务启动时不会让 Docker 临时下载缺失镜像。
 
+2026-12-09 离线 Docker 回归：本地 `codepilot-runner:0.1` 镜像（Linux/amd64，`sha256:63ab657a3fb781be42c7b5955c3a63b0fd395c938c16d359bbe56bdf861ae9a5`），`--network none`、只读 checkout、容器内 `/tmp` 可写副本、`--rm`。安全测试集结果 **391 passed、1 skipped、15 deselected，28.13 秒**；排除项为 2 项读取 private gold、1 项加载仓库 `.env`、11 项把临时目录固定写到只读 checkout，以及 1 项依赖缺失 CP2 manifest 的测试。另把这 11 项在可写副本中单独运行，**11 passed、23 deselected，0.42 秒**。首次只读挂载全跑时，这 11 项因路径权限失败，另 1 项因 manifest 缺失失败；之后分别在可写副本通过和按缺失物料排除。跳过项需要原生 Windows 路径解析。没有模型、网络、Docker socket 或 GitHub 调用。可复核汇总见[离线 Docker 安全测试报告](docs/learning/docker-offline-safe-suite-2026-12-09-r1.json)。这些结果不覆盖被排除测试，也不等同 TCP、生产容器隔离或真实 GitHub 验收。
+
 ## 环境准备
 
 需要 Python 3.11 或更高版本，以及 Docker Desktop Linux 容器模式。

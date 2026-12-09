@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-09",
+  "git_sha": "1da4742404d8411397885ee39f59fd4e834a0c16",
+  "image": {
+    "name": "codepilot-runner:0.1",
+    "id": "sha256:63ab657a3fb781be42c7b5955c3a63b0fd395c938c16d359bbe56bdf861ae9a5",
+    "os": "linux",
+    "architecture": "amd64",
+    "pulled": false
+  },
+  "isolation": {
+    "network": "none",
+    "checkout_mount": "read_only",
+    "suite_workdir": "/tmp",
+    "suite_basetemp": "/tmp",
+    "container_removed_after_run": true,
+    "docker_socket_mounted": false,
+    "model_calls": 0,
+    "github_calls": 0,
+    "external_network_calls": 0,
+    "writable_subset_copy": {
+      "path": "/tmp",
+      "copied_paths": ["codepilot/", "server/", "tests/", "pyproject.toml"],
+      "excluded_from_copy": [".env", "evals/synthetic_cp12/private_gold*", ".git/", ".tmp/"]
+    }
+  },
+  "safe_suite": {
+    "collected": 407,
+    "passed": 391,
+    "failed": 0,
+    "skipped": 1,
+    "deselected": 15,
+    "elapsed_seconds": 28.13,
+    "checkout_path": "/workspace",
+    "execution_workdir": "/tmp",
+    "pytest_basetemp": "/tmp",
+    "deselected_tests": [
+      "tests/test_cp12_synthetic_harness.py::test_each_fixture_has_distinct_nonempty_manual_oracle",
+      "tests/test_cp12_synthetic_harness.py::test_runner_report_binds_result_to_frozen_manifest_and_is_repeatable",
+      "tests/test_config.py::test_config_reads_environment",
+      "tests/test_cp2_materialization.py::test_real_public_five_sample_manifest_is_blocked_without_artifacts",
+      "tests/test_webhook_api_asgi.py::WebhookAsgiConcurrencyTests::test_app_reads_pending_queue_limit_from_environment",
+      "tests/test_webhook_api_asgi.py::WebhookAsgiConcurrencyTests::test_concurrent_webhooks_keep_tasks_when_worker_slots_are_full",
+      "tests/test_webhook_api_asgi.py::WebhookAsgiConcurrencyTests::test_full_queue_returns_retryable_429_and_accepts_after_slot_is_claimed",
+      "tests/test_webhook_api_unittest.py::WebhookApiContractTests::test_malformed_failed_ci_event_returns_400_without_enqueue",
+      "tests/test_webhook_api_unittest.py::WebhookApiContractTests::test_non_allowlisted_repository_is_forbidden",
+      "tests/test_webhook_api_unittest.py::WebhookApiContractTests::test_signature_failure_is_unauthorized",
+      "tests/test_webhook_api_unittest.py::WebhookApiContractTests::test_signature_success_and_delivery_idempotency",
+      "tests/test_webhook_api_unittest.py::WebhookApiContractTests::test_signed_webhook_runs_real_runner_with_injected_mock_pr_client",
+      "tests/test_webhook_api_unittest.py::WebhookApiContractTests::test_task_status_and_worker_default_closed",
+      "tests/test_webhook_queue.py::test_parallel_tasks_get_separate_git_worktrees",
+      "tests/test_webhook_queue.py::test_parallel_mock_runners_have_unique_worktrees_and_container_ids"
+    ],
+    "skip_reason": "Native Windows path parsing is required by tests/test_repository_tools.py"
+  },
+  "writable_path_subset": {
+    "selected_tests": 11,
+    "passed": 11,
+    "failed": 0,
+    "deselected": 23,
+    "elapsed_seconds": 0.42,
+    "execution_root": "/tmp",
+    "container_copy_paths": ["codepilot/", "server/", "tests/", "pyproject.toml"],
+    "excluded_from_copy": [".env", "evals/synthetic_cp12/private_gold*", ".git/", ".tmp/"],
+    "result": "passed"
+  },
+  "initial_read_only_checkout_attempt": {
+    "passed": 391,
+    "failed": 12,
+    "skipped": 1,
+    "deselected": 3,
+    "failure_classes": {
+      "read_only_checkout_temp_paths": 11,
+      "missing_cp2_manifest": 1
+    },
+    "resolution": "The 11 writable-path tests passed in the writable /tmp copy; missing CP2 manifest remains deselected."
+  },
+  "limitations": [
+    "The 15 deselected tests were not executed in this run.",
+    "The missing CP2 materialization manifest remains unavailable.",
+    "In-memory ASGI tests do not verify a TCP listener.",
+    "Docker flags do not prove host-kernel isolation.",
+    "No real model, GitHub API, or production traffic was exercised."
+  ]
+}

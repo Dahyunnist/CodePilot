@@ -9,7 +9,7 @@
 | S4 评分与 scripted Skill 合同 | 评分隔离、manifest 合同、两类 CLI Skill fixture 测试 | 离线合同已验；真实效果对照未验 | 冻结独立任务与基线，提供可核对预算后执行配对模型实验 |
 | CP12 合成校准 | 固定 manifest SHA；公开合成 12 题 baseline 12/12 fail、人工 oracle 12/12 pass；mock Agent 报告 12/12 通过 | 校准通过；非盲、非模型成绩 | 不可作为 live benchmark；模型评估需独立盲题与当前预算证明 |
 | CP12 live runner/报告 | `scripts/run_cp12_real_model.py`、R6 脱敏报告与逐题指标；R6 为 2/12 Agent 成功、9 模型失败、1 预算拦截，12/12 fixture tests 通过 | 已运行；总体未通过 | 保留失败与诊断；不要把 fixture test pass 当 Agent 成功 |
-| Webhook API 与持久队列 | Python 3.14 FastAPI/TestClient unittest 6/6；HTTPX ASGITransport 并发路由 unittest 1/1；NN queue/body pytest 32 passed；SQLite 重启后任务与 delivery 幂等仍有效 | HMAC、allowlist、GET 状态、默认关闭 Worker、并发收件、Worker 双槽饱和时第三项留在 SQLite 队列均有测试；另有签名 Webhook→双 Worker→worktree/真实 Docker 容器→mock PR 合成并发报告 | ASGI 测试不启 TCP；队列没有最大深度/拒绝策略；并发 Docker 使用合成 handler，不含真实 Agent/模型、真实 GitHub PR，也不证明宿主内核隔离 |
+| Webhook API 与持久队列 | Python 3.14 FastAPI/TestClient unittest 6/6；HTTPX ASGITransport 并发与满载测试；队列上限/重启幂等测试；2026-12-09 Docker 安全集合 391 passed、1 skipped、15 deselected；11 个只读路径受影响用例在容器可写副本 11/11 通过 | HMAC、allowlist、GET 状态、默认关闭 Worker、并发收件、双槽饱和、队列满载 429/Retry-After、SQLite 重启幂等均有测试；另有签名 Webhook→双 Worker→worktree/真实 Docker 容器→mock PR 合成并发报告 | 15 项明确未执行：3 项读取 private gold/仓库 `.env`，11 项固定写只读 checkout，1 项需要缺失 CP2 manifest。ASGI 测试不启 TCP；并发 Docker 使用合成 handler，不含真实 Agent/模型、真实 GitHub PR，也不证明宿主内核隔离 |
 | 真实费用/余额 | R6 报告成本 ¥0.523845；本地 ledger 显示剩余 cap ¥3.69957773、无 pending run；余额凭证不提交 | 该轮已核销；后续运行需重新预检 | 每次运行前核 ledger、实时余额和峰值 reserve；不复用旧余额证明 |
 
 ## 当前 runner 的 blocked 行为
@@ -49,3 +49,7 @@ python -m pytest tests/test_cp12_agent_mock_preflight.py tests/test_live_fixture
 ## R6 最新状态补充（2026-12-03）
 
 验收矩阵其他旧段落保留当时记录。R6 详细聚合及不可计算指标见 README 与 `cp12-real-model-failure-analysis-2026-12-02.md`；该结果仍是公开合成题上的非盲评测，不代表生产泛化。
+
+## 离线 Docker 安全测试补充（2026-12-09）
+
+本机 Linux/amd64 镜像 `codepilot-runner:0.1`（`sha256:63ab657a3fb781be42c7b5955c3a63b0fd395c938c16d359bbe56bdf861ae9a5`）以 `--network none`、只读 checkout、容器 `--rm` 运行。安全测试集合 **391 passed、1 skipped、15 deselected，28.13 秒**。15 项排除为：两项读取人工 private gold、一项加载仓库 `.env`、11 项把临时目录固定写到 `/workspace`、一项依赖当前树缺失的 CP2 manifest。11 个写路径用例随后在容器 `/tmp` 可写副本中 **11 passed、23 deselected，0.42 秒**。副本仅含 `codepilot/`、`server/`、`tests/` 与 `pyproject.toml`，排除 `.env`、gold、`.git` 和 `.tmp`；checkout 挂载只读，未挂载 Docker socket。初次只读全跑的 12 项失败分别由只读路径和缺失 manifest 导致；11 项已在可写副本通过，CP2 manifest 用例仍因物料缺失而排除。完整汇总见 `docs/learning/docker-offline-safe-suite-2026-12-09-r1.json`。该证据不涵盖 15 项，也不证明 TCP、生产内核隔离或真实 GitHub PR。
