@@ -148,3 +148,5 @@ R6 逐题原因码中，9 个 `model_request_error_unclassified`：synthetic-01�
 R6 报告虽有 12 个 `steps`（均值 6.75）和 `suggest_tests_elapsed_ms`（总计 393 ms、均值 32.75 ms），但前者是 Agent 总步骤，不是修复迭代；后者只是观测耗时，没有对照基线，不能算节省比例。两者均不替代上述不可计算指标。
 
 2026-12-03 三倍预算改动后，全量套件以本机 Git 子进程权限运行结果为 **336 passed**（49.93 秒）。受限隔离重跑曾有 324 passed、12 failed；失败均发生于 Windows Git/MSYS 临时目录访问（`NtCreateDirectoryObject` 权限拒绝）。
+
+2026-12-10 重新运行本机 Docker Webhook E2E。单任务基线测试 exit 1，修复后 exit 0；任务状态 `succeeded`，PR mock dry-run 为 `ready_for_review`。并发场景拒绝伪签名，接受 3 个任务；2 个 worker 各自运行独立 worktree/容器，测试均 exit 0，第三项留队，worktree 均回收。两项报告均为合成 fixture、无模型/GitHub API 调用；Docker `--network none`/`--read-only` 只证明配置，不证明宿主内核隔离；Webhook 通过内存路由，不是 TCP listener。报告：[单任务 E2E](docs/learning/docker-webhook-pr-e2e-2026-12-10-r1.json)、[并发 E2E](docs/learning/docker-webhook-concurrency-2026-12-10-r1.json)。
