@@ -24,7 +24,9 @@ from codepilot.webhook_worker import TaskWorker
 
 class WebhookApiContractTests(unittest.TestCase):
     def setUp(self):
-        repo = Path(tempfile.mkdtemp(prefix="webhook-api-unittest-", dir=Path(__file__).resolve().parents[1] / ".tmp"))
+        temp_directory = tempfile.TemporaryDirectory(prefix="webhook-api-unittest-")
+        self.addCleanup(temp_directory.cleanup)
+        repo = Path(temp_directory.name)
         self.repo = repo / "repo"
         self.repo.mkdir()
         self.secret = "synthetic-test-secret"

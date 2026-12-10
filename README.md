@@ -25,7 +25,7 @@
 
 构建本地测试 runner 镜像：`docker build --pull=false -f Dockerfile.runner -t codepilot-runner:0.1 .`。基础镜像须已在本机缓存；构建阶段安装项目、pytest、Git 与 tar。普通 CLI 测试容器无网络、只读挂载仓库、使用非 root UID 和资源限额。Webhook warm-pool 容器无网络、只读根文件系统；工作区位于容器专属 tmpfs，不挂载宿主路径。
 
-可选服务入口为 `server/app.py`。在同一个 Python 环境运行 `python -m pip install -e ".[dev,server]"`，再执行 `python -m pytest tests/test_webhook_api.py tests/test_webhook_body.py tests/test_webhook_queue.py -q`。依赖版本范围见 `pyproject.toml`：FastAPI `>=0.115,<1`、HTTPX `>=0.27,<1`、Uvicorn `>=0.34,<1`、pytest `>=8,<10`。配置 `CODEPILOT_GITHUB_WEBHOOK_SECRET`、JSON 对象 `CODEPILOT_REPOSITORY_ALLOWLIST`（仓库名到本地路径），再运行 `uvicorn server.app:app`。`POST /webhooks/github` 验证 `X-Hub-Signature-256`，按 delivery ID 幂等写入 SQLite；`GET /tasks/{task_id}` 返回任务状态。`CODEPILOT_MAX_PENDING_TASKS` 设置 queued backlog 上限，默认 1000，允许范围 1–1,000,000；满载返回 HTTP 429 和 `Retry-After: 1`。容量只计算 queued，不计算 running；任务被 Worker 领取后即可接收新任务。Issue/PR 的受支持动作会进入队列；失败的 `check_run`、`check_suite` 也会触发任务，畸形 CI 嵌套字段返回 400 且不入队。
+可选服务入口为 `server/app.py`。在同一个 Python 环境运行 `python -m pip install -e ".[dev,server]"`，再执行 `python -m pytest tests/test_webhook_api.py tests/test_webhook_body.py tests/test_webhook_queue.py tests/test_webhook_api_asgi.py tests/test_concurrent_worktree_webhook.py -q`。依赖版本范围见 `pyproject.toml`：FastAPI `>=0.115,<1`、HTTPX `>=0.27,<1`、Uvicorn `>=0.34,<1`、pytest `>=8,<10`。配置 `CODEPILOT_GITHUB_WEBHOOK_SECRET`、JSON 对象 `CODEPILOT_REPOSITORY_ALLOWLIST`（仓库名到本地路径），再运行 `uvicorn server.app:app`。`POST /webhooks/github` 验证 `X-Hub-Signature-256`，按 delivery ID 幂等写入 SQLite；`GET /tasks/{task_id}` 返回任务状态。`CODEPILOT_MAX_PENDING_TASKS` 设置 queued backlog 上限，默认 1000，允许范围 1–1,000,000；满载返回 HTTP 429 和 `Retry-After: 1`。容量只计算 queued，不计算 running；任务被 Worker 领取后即可接收新任务。Issue/PR 的受支持动作会进入队列；失败的 `check_run`、`check_suite` 也会触发任务，畸形 CI 嵌套字段返回 400 且不入队。
 
 默认只排队，不启动模型 Worker。明确设置 `CODEPILOT_ENABLE_WEBHOOK_WORKERS=1` 且为每个仓库配置固定 `CODEPILOT_TEST_COMMANDS` 后，最多两个 Worker 会为任务建独立 Git worktree，再调用既有 Agent。Webhook runner 为每个 CLI 进程预热一个测试容器；每次 `run_tests` 租用一只全新容器，流式复制源码快照后执行，测试结束即销毁并后台补池，不跨任务复用。复制会排除 `.env`、凭据目录、私钥文件和本地缓存，并限制快照大小与文件数。归档失败会关闭输入流并回收 `docker exec tar` 子进程；复制超时会终止并回收子进程，再销毁租用容器。该路径通过 `CODEPILOT_WARM_SANDBOX_POOL=1` 启用；池不可用时退回一次性 Docker 容器。普通 CLI 默认也使用一次性 `docker run`。Webhook 进入 `GitHubTaskRunner` 后，会生成 `PR_SUMMARY.md`、完整 `changes.patch` 和本地 dry-run 回执；patch 包括 staged、unstaged 与未跟踪文件，worktree 删除后仍可审阅。PR 摘要的 AST impact 对比 HEAD 与工作树，只列文件限定的新增、修改或删除顶层 Python 定义；它是静态提示，不覆盖动态调用或非 Python 影响。兼容字段 `ast_top_level_symbols` 仍列变更文件中的全部顶层定义。`MockGitHubAPIClient` 不发外部请求、不创建真实 PR、不推送分支或合并。没有明确测试退出码时，PR 摘要标记 not ready。SQLite 任务连接在提交/回滚后显式关闭；worktree 创建失败时 runner 仍尝试清理。Webhook 模块包含在安装包中；部署时须把服务放在身份认证入口之后。
 
@@ -40,6 +40,8 @@
 SQLite 队列重启回归：创建新 `TaskStore` 后，已入队任务仍可查询；重复 delivery ID 返回原 task，不重复建单。Webhook queue/body 定向测试 36 passed；宿主 Python 3.14 FastAPI/TestClient 合同 6/6 passed，覆盖 HMAC、allowlist、任务状态和默认关闭 Worker。并发 Docker 证据仍只覆盖内存路由与合成 handler，不代表并发 TCP/ASGI、真实 Agent 或生产流量验收。
 
 ASGI 并发/满载回归：`python -m unittest tests.test_webhook_api_asgi -v` 用 HTTPX `ASGITransport` 并发提交 3 个签名请求并拒绝伪签名；两个 Worker 槽满时第三项留在 SQLite。队列满载返回 429 和 `Retry-After: 1`；Worker 领取任务释放 queued 槽后，重试成功。测试不启动 TCP，不代表真实容器并发、Agent 或外部 GitHub 验收。
+
+2026-12-10 将双 Webhook 并发隔离验收独立为 `tests/test_concurrent_worktree_webhook.py`。用例并发提交两条签名事件，检查 worktree/container 名独立、容器命令禁网且只读、PR dry-run 回执无外部写入，并验证成功/失败任务都清理 worktree。修复测试轮询只等 `running` 状态导致任务仍在 `queued` 时提前退出的竞态。宿主权限下 5 个 Webhook pytest 文件共 46 项通过；新用例单独 1 项通过。该测试走内存路由与 mock runner，不是 TCP/Docker 实测。
 
 同日独立复跑 r2 也为冷/热各 5/5 通过：冷中位数 968 ms、P95 1,352 ms；热池中位数 1,211 ms、P95 3,724 ms，热池中位数慢 25.08%。r1、r2 均未观察到该微型负载上的热池提速；小样本不能外推到更重任务。报告：[r2](docs/learning/docker-sandbox-pool-benchmark-2026-12-09-r2.json)。
 
@@ -146,3 +148,7 @@ R6 逐题原因码中，9 个 `model_request_error_unclassified`：synthetic-01�
 R6 报告虽有 12 个 `steps`（均值 6.75）和 `suggest_tests_elapsed_ms`（总计 393 ms、均值 32.75 ms），但前者是 Agent 总步骤，不是修复迭代；后者只是观测耗时，没有对照基线，不能算节省比例。两者均不替代上述不可计算指标。
 
 2026-12-03 三倍预算改动后，全量套件以本机 Git 子进程权限运行结果为 **336 passed**（49.93 秒）。受限隔离重跑曾有 324 passed、12 failed；失败均发生于 Windows Git/MSYS 临时目录访问（`NtCreateDirectoryObject` 权限拒绝）。
+
+2026-12-10 重新运行本机 Docker Webhook E2E。单任务基线测试 exit 1，修复后 exit 0；任务状态 `succeeded`，PR mock dry-run 为 `ready_for_review`。并发场景拒绝伪签名，接受 3 个任务；2 个 worker 各自运行独立 worktree/容器，测试均 exit 0，第三项留队，worktree 均回收。两项报告均为合成 fixture、无模型/GitHub API 调用；Docker `--network none`/`--read-only` 只证明配置，不证明宿主内核隔离；Webhook 通过内存路由，不是 TCP listener。报告：[单任务 E2E](docs/learning/docker-webhook-pr-e2e-2026-12-10-r1.json)、[并发 E2E](docs/learning/docker-webhook-concurrency-2026-12-10-r1.json)。
+
+2026-12-10 只读 checkout 回归修复：Webhook 测试先前把临时目录建在仓库 `.tmp/` 或仓库根目录，导致只读源码挂载下失败。现改用系统临时目录并由测试回收。现有 `codepilot-runner:0.1` 镜像中，无网络、只读根文件系统、源码只读挂载，Webhook/API/队列/worktree/沙盒池专项 **63 passed**；其中 ASGI/并发专项 **4 passed**。本地 loopback TCP smoke 另验证签名 Webhook 返回 202、任务查询返回 200/queued；Worker 关闭。以上均为合成测试，不验证真实 Agent、GitHub API 或宿主内核隔离。详见[只读沙盒回归记录](docs/learning/docker-webhook-readonly-temp-2026-12-10.md)。
