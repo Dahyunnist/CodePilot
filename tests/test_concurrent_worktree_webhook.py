@@ -27,8 +27,7 @@ def run_immediate_coroutine(coroutine):
 
 
 def test_two_signed_webhooks_run_isolated_mock_tasks_concurrently():
-    repo_root = Path(__file__).resolve().parents[1]
-    with tempfile.TemporaryDirectory(dir=repo_root, prefix=".cp-concurrent-webhook-") as temp:
+    with tempfile.TemporaryDirectory(prefix="cp-concurrent-webhook-") as temp:
         _exercise_two_signed_webhooks_run_isolated_mock_tasks_concurrently(Path(temp))
 
 

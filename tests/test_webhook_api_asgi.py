@@ -21,9 +21,9 @@ from server.app import app_from_environment, create_app
 
 class WebhookAsgiConcurrencyTests(unittest.TestCase):
     def test_app_reads_pending_queue_limit_from_environment(self):
-        temp_root = Path(__file__).resolve().parents[1] / ".tmp"
-        temp_root.mkdir(exist_ok=True)
-        temp_dir = Path(tempfile.mkdtemp(prefix="webhook-asgi-config-", dir=temp_root))
+        temp_directory = tempfile.TemporaryDirectory(prefix="webhook-asgi-config-")
+        self.addCleanup(temp_directory.cleanup)
+        temp_dir = Path(temp_directory.name)
         repository = temp_dir / "repo"
         repository.mkdir()
         environment = {
@@ -39,9 +39,9 @@ class WebhookAsgiConcurrencyTests(unittest.TestCase):
         self.assertIsNone(app.state.worker)
 
     def test_concurrent_webhooks_keep_tasks_when_worker_slots_are_full(self):
-        temp_root = Path(__file__).resolve().parents[1] / ".tmp"
-        temp_root.mkdir(exist_ok=True)
-        temp_dir = Path(tempfile.mkdtemp(prefix="webhook-asgi-", dir=temp_root))
+        temp_directory = tempfile.TemporaryDirectory(prefix="webhook-asgi-")
+        self.addCleanup(temp_directory.cleanup)
+        temp_dir = Path(temp_directory.name)
         repository = temp_dir / "repo"
         repository.mkdir()
         secret = "asgi-synthetic-secret"
@@ -132,9 +132,9 @@ class WebhookAsgiConcurrencyTests(unittest.TestCase):
         self.assertEqual(final_statuses.count("queued"), 1)
 
     def test_full_queue_returns_retryable_429_and_accepts_after_slot_is_claimed(self):
-        temp_root = Path(__file__).resolve().parents[1] / ".tmp"
-        temp_root.mkdir(exist_ok=True)
-        temp_dir = Path(tempfile.mkdtemp(prefix="webhook-asgi-full-", dir=temp_root))
+        temp_directory = tempfile.TemporaryDirectory(prefix="webhook-asgi-full-")
+        self.addCleanup(temp_directory.cleanup)
+        temp_dir = Path(temp_directory.name)
         repository = temp_dir / "repo"
         repository.mkdir()
         secret = "asgi-capacity-secret"
