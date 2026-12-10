@@ -17,6 +17,12 @@ Webhook ASGI/API 测试原先将临时数据库目录建在仓库 `.tmp/`，队�
 - 宿主 NN Python 的队列与依赖合同：**27 passed**，8.07 秒。
 - 模型请求：0；GitHub API 请求：0。
 
+## Loopback TCP smoke
+
+在同一无网络容器内启动 Uvicorn，绑定 `127.0.0.1`，使用合成签名 POST `/webhooks/github`，再 GET `/tasks/{task_id}`。结果：Webhook HTTP 202；任务状态 HTTP 200，`queued`。Worker 关闭；未访问外网、模型或 GitHub。
+
+这只证明 HTTP listener、签名校验、入队和状态查询链路可用；不验证 Worker 实际运行修复、真实 Agent 或 PR 创建。
+
 ## 边界
 
-Webhook ASGI 测试使用内存路由，不验证 TCP listener。Docker 参数只证明配置，不证明宿主内核隔离。合成 mock 不代表真实 Agent 修复质量或 GitHub PR 创建能力。
+ASGI 测试仍使用内存路由；loopback smoke 单独覆盖 TCP listener。Docker 参数只证明配置，不证明宿主内核隔离。合成 mock 不代表真实 Agent 修复质量或 GitHub PR 创建能力。
