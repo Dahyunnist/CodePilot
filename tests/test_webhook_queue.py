@@ -496,7 +496,7 @@ def test_pr_summary_labels_agent_diagnosis_as_unverified_and_single_line(tmp_pat
 
 
 def test_parallel_tasks_get_separate_git_worktrees():
-    with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[1], prefix=".cp-worktree-test-") as root:
+    with tempfile.TemporaryDirectory(prefix="cp-worktree-test-") as root:
         tmp_path = Path(root)
         repo = tmp_path / "source"
         repo.mkdir()
@@ -518,8 +518,7 @@ def test_parallel_tasks_get_separate_git_worktrees():
 
 
 def test_parallel_mock_runners_have_unique_worktrees_and_container_ids():
-    with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[1],
-                                     prefix=".cp-parallel-runner-") as root:
+    with tempfile.TemporaryDirectory(prefix="cp-parallel-runner-") as root:
         tmp_path = Path(root)
         repo = tmp_path / "source"
         repo.mkdir()
