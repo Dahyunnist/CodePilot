@@ -292,7 +292,7 @@
   "schema_version": 1,
   "source_archive_sha256": "58e3374b966a99d1fc0d2705f9b30bbdd63c631fa6f4efe71a4254acc01f339c",
   "source_commit": "0f5a013e2cf43562deec3b879458e59a73853813",
-  "source_tree_sha": "902c8d72200c6f62b6c62f8bc71039cb6148841d",
+  "source_tree_sha": "8983deccf92c74854533e42d44a90b7322e951b9",
   "pr_head_sha": "f191292f5554eb7908a07b849094c1d78adcf8bb",
   "public_pr_url": "https://github.com/mwaskom/seaborn/pull/3010",
   "docker_image": "swebench/sweb.eval.x86_64.mwaskom_1776_seaborn-3010:latest",

@@ -315,11 +315,22 @@ def test_cli_can_apply_successful_patch_to_external_repository(tmp_path, capsys)
         if item["event"] == "tool_finished" and item.get("call_id"):
             assert tool_spans[item["call_id"]] == item["span_id"]
 
+    source_after_first_apply = (repo / "config_parser.py").read_text(encoding="utf-8")
+    status_after_first_apply = subprocess.run(
+        ["git", "status", "--short"], cwd=repo, capture_output=True, text=True, check=True
+    ).stdout
     duplicate = main(
-        ["resume", "--run-id", run_id, "--approve", "--state-db", str(state_db)]
+        [
+            "resume", "--run-id", run_id, "--approve",
+            "--state-db", str(state_db), "--reports-root", str(tmp_path / "reports"),
+        ]
     )
     assert duplicate == 2
     assert "拒绝重复恢复" in capsys.readouterr().err
+    assert (repo / "config_parser.py").read_text(encoding="utf-8") == source_after_first_apply
+    assert subprocess.run(
+        ["git", "status", "--short"], cwd=repo, capture_output=True, text=True, check=True
+    ).stdout == status_after_first_apply
 
 
 def test_cli_missing_checkpoint_does_not_emit_checkpoint_resume(tmp_path, capsys) -> None:
