@@ -7,3 +7,5 @@ SqliteSaver 的 thread_id=run_id，持有 source/workspace/base_commit、task、
 Webhook SQLite 只管派单。保留旧 CHECK，用 running + 非空 result_json 标记 needs_approval 或 deciding，外部读取投影状态，排除过期重排。升级前停止旧 Worker，旧版本不识别暂停标记。退出 3 保留 worktree，可信本机调用 GitHubTaskRunner.decide，领取一次后恢复原数据库，批准只写任务树并生成 mock 工件，拒绝标 failed。中断于 deciding 时保留现场，人工核对写回权、任务树和工件，禁止盲重试。已有审批前不要切回旧 Worker。未提供远程审批。
 
 P0 禁网测试 172 passed，12.92 秒。覆盖审批图与模拟恢复接口，两组分别验证，未串接真实外部服务。
+
+98dfe37 补充串接验证。tests/test_cli_e2e.py 的 test_webhook_approval_real_graph_clean_source 使用脚本模型和本地进程适配，经过实际审批图、队列重建、复验和本地 PR 工件。未验证远程服务、真实模型或生产故障切换。

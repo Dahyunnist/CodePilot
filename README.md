@@ -1,5 +1,9 @@
 # CodePilot Lite
 
+[运行时升级验收](docs/architecture-audit.md) · [离线复现与审批恢复](docs/demo.md) · [架构决策](docs/adr-runtime-v2.md) · [项目讲解](docs/interview-notes.md)
+
+禁网回归选集通过 336 项，跳过 1 项 Windows 路径测试。两道合成题的限定名命中从 0/2 到 2/2，新旧脚本修复均为 2/2。[配对报告](reports/upgrade-evaluation/README.md) 不衡量真实模型成功率。
+
 面向 Python 仓库的代码修复 Agent 原型。它通过 OpenAI 兼容接口调用模型，使用注册工具搜索、读取和修改仓库文件，在独立 Git 工作副本中运行 pytest，并记录 JSONL 轨迹和结果。
 
 ## 对话式修复
