@@ -1829,6 +1829,7 @@ def test_resume_does_not_repeat_request_with_unknown_outcome(tmp_path) -> None:
     else:
         raise AssertionError("expected simulated interruption")
 
+    assert len(stored["agent_state"]["model_attempt_id"]) == 32
     resumed_model = ScriptedModel([ModelReply(text="done")])
     trace_path = tmp_path / "unknown-outcome-resume.jsonl"
     result = Agent(
@@ -2172,3 +2173,21 @@ def test_large_repo_with_failing_baseline_respects_user_ceiling(tmp_path):
     assert _effective_context_budget(job, 1000) == 24000
     job.max_context_chars = 8000
     assert _effective_context_budget(job, 1000) == 8000
+
+
+def test_interrupted_patch_is_never_blindly_replayed(tmp_path):
+    current = task(tmp_path)
+    snapshots = []
+    class Interrupted(StubTools):
+        def execute(self, call):
+            if call.name == "apply_patch":
+                (tmp_path / "changed.py").write_text("x=2")
+                raise RuntimeError("interrupted")
+            return super().execute(call)
+    model = ScriptedModel([ModelReply(tool_calls=[ToolCall(id="p", name="apply_patch", arguments={})])])
+    with pytest.raises(RuntimeError, match="interrupted"):
+        Agent(model, Interrupted()).run(current, progress_callback=snapshots.append)
+    assert snapshots[-1]["agent_state"]["pending_effect_id"] == "p"
+    result = Agent(model, Interrupted()).run(current, resume_data=snapshots[-1])
+    assert result.status == "failed" and "变化=True" in result.error
+    assert len(model.requests) == 1

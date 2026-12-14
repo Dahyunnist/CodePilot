@@ -100,5 +100,7 @@ def write_json_run_report(result: RunResult, path: Path) -> Path:
         },
         "agent_diagnosis": redact_sensitive_text(result.final_text)[:2000],
     }
+    if result.status == "needs_approval":
+        payload["run_id"] = result.run_id
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return path

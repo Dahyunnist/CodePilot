@@ -177,11 +177,15 @@ class TaskStore:
 
     @staticmethod
     def _row(row: sqlite3.Row) -> dict[str, Any]:
+        result = json.loads(row["result_json"]) if row["result_json"] else None
+        status = row["status"]
+        if status == "running" and result:
+            status = result["status"]
         return {"task_id": row["task_id"], "delivery_id": row["delivery_id"],
                 "event": row["event"], "repository": row["repository"],
-                "status": row["status"], "created_at": row["created_at"],
+                "status": status, "created_at": row["created_at"],
                 "updated_at": row["updated_at"],
-                "result": json.loads(row["result_json"]) if row["result_json"] else None,
+                "result": result,
                 "error_type": row["error_type"]}
 
     def claim_next(self) -> dict[str, Any] | None:
@@ -207,18 +211,48 @@ class TaskStore:
         with self._connect() as connection:
             return connection.execute(
                 "UPDATE webhook_tasks SET status='queued',updated_at=?,error_type=NULL "
-                "WHERE status='running' AND updated_at<?",
+                "WHERE status='running' AND result_json IS NULL AND updated_at<?",
                 (time.time(), cutoff),
             ).rowcount
+
+    def claim_approval(self, task_id: str) -> dict[str, Any]:
+        """Reserve a local decision once. Interrupted decisions require manual review."""
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute("SELECT * FROM webhook_tasks WHERE task_id=?", (task_id,)).fetchone()
+            if not row or self._row(row)["status"] != "needs_approval":
+                raise ValueError("no pending approval")
+            task = self._row(row)
+            task["instruction"] = row["instruction"]
+            marker = dict(task["result"], status="deciding")
+            connection.execute("UPDATE webhook_tasks SET result_json=? WHERE task_id=?",
+                               (json.dumps(marker), task_id))
+            return task
+
+    def finish_approval(self, task_id: str, result: dict[str, Any]) -> None:
+        status = "succeeded" if result["status"] == "ready_for_review" else "failed"
+        with self._connect() as connection:
+            changed = connection.execute(
+                "UPDATE webhook_tasks SET status=?,updated_at=?,result_json=? "
+                "WHERE task_id=? AND status='running' AND json_extract(result_json,'$.status')='deciding'",
+                (status, time.time(), json.dumps(result), task_id))
+            if changed.rowcount != 1:
+                raise ValueError("approval not claimed")
 
     def finish(self, task_id: str, *, result: dict[str, Any] | None = None,
                error_type: str | None = None) -> None:
         if (result is None) == (error_type is None):
             raise ValueError("provide exactly one of result or error_type")
+        outcome = (result or {}).get("status")
         status = "succeeded" if result is not None else "failed"
+        if outcome == "needs_approval":
+            status = "running"  # Legacy CHECK constraint. Non-null result freezes the lease.
+        elif outcome in {"not_ready", "timeout", "failed", "rejected"}:
+            status = "failed"
+            error_type = outcome
         with self._connect() as connection:
             changed = connection.execute("UPDATE webhook_tasks SET status=?,updated_at=?,result_json=?,error_type=? "
-                                         "WHERE task_id=? AND status='running'",
+                                         "WHERE task_id=? AND status='running' AND result_json IS NULL",
                                          (status, time.time(), json.dumps(result) if result is not None else None,
                                           error_type, task_id)).rowcount
             if changed != 1:

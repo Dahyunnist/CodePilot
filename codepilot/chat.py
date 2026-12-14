@@ -45,7 +45,15 @@ def converse(args, model, run):
             if not goals:
                 print("你希望修复什么？请先描述问题。")
                 continue
+            # A correction replaces the draft, never silently merge conflicting instructions.
             task = "\n".join(goals)
+            ui.line(f"目标与约束（完整更正优先）\n{task}\n验收：{args.test_command} 通过，写回另审。")
+            decision = input("输入 确认 执行，或输入完整替代需求，回车取消 › ").strip()
+            if decision != "确认":
+                if decision and len(decision) <= 3000:
+                    history[:] = [ChatMessage(role="user", content=redact_sensitive_text(decision))]
+                    ui.line("已替换整个草稿。输入 /fix 复核。")
+                continue
             ui.line("◇  正在隔离工作区修复并验证", "cyan")
             ui.line(task)
             ui.line(f"验证命令  {args.test_command}", "muted")

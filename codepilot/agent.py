@@ -218,6 +218,12 @@ class Agent:
             max_total_tokens=task.max_total_tokens,
             skill_id=skill.skill_id if skill else None,
         )
+        if state.pending_effect_id is not None:
+            changed = (resume_data or {}).get("workspace_state_sha256") != _workspace_state_sha256(task.repo_path)
+            state.transition("failed")
+            return self._finish(state, tool_results, None, started,
+                                error=f"工具执行中断，需人工核对，未重放。工作区变化={changed}",
+                                failure_type="tool")
         if state.model_request_in_flight and state.pending_model_reply is None:
             state.transition("failed")
             return self._finish(
@@ -429,6 +435,7 @@ class Agent:
                     future_reserve = 0
                 state.step_count += 1
                 model_span_id = uuid.uuid4().hex
+                state.model_attempt_id = model_span_id
                 state.model_request_in_flight = True
                 self._save_progress(state, tool_results, last_test)
                 self._trace(
@@ -453,6 +460,17 @@ class Agent:
                 def request_node(attempt):
                     nonlocal remaining
                     retry_count = attempt["retries"]
+                    if cancel_event is not None and cancel_event.is_set():
+                        state.model_request_in_flight = False
+                        state.transition("cancelled")
+                        self._trace("cancel", state.step_count, reason="before_attempt")
+                        return self._finish(state, tool_results, last_test, started,
+                                            error="cancelled", failure_type="policy")
+                    if retry_count:
+                        state.model_attempt_id = uuid.uuid4().hex
+                        self._save_progress(state, tool_results, last_test)
+                        self._trace("model_attempt", state.step_count, span_id=state.model_attempt_id,
+                                    attempt=retry_count + 1)
                     try:
                         reply = self.model.complete(
                             state.messages,
@@ -791,7 +809,11 @@ class Agent:
                             error_type="policy",
                         )
                     else:
+                        if call.name in {"apply_patch", "run_tests", "run_selected_tests"}:
+                            state.pending_effect_id = call.id
+                            self._save_progress(state, tool_results, last_test)
                         result = self._execute_tool(call, skill, repair_focus=repair_focus)
+                        state.pending_effect_id = None
                     if repair_focus and call.name == "read_file" and result.ok:
                         state.attempts["__repair_focus_read_count"] = (
                             state.attempts.get("__repair_focus_read_count", 0) + 1
@@ -991,7 +1013,10 @@ class Agent:
         state.attempts["run_tests"] = state.attempts.get("run_tests", 0) + 1
         if self.tracer:
             self.tracer.tool_started(state.step_count, test_call)
+        state.pending_effect_id = test_call.id
+        self._save_progress(state, tool_results, last_test)
         result = self._execute_tool(test_call, skill, repair_focus=True)
+        state.pending_effect_id = None
         last_test = self._record_tool_result(
             state, tool_results, last_test, test_call, result, available_tools
         )

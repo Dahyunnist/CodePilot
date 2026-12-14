@@ -12,7 +12,7 @@ import pytest
 
 def test_chat_clarifies_before_dispatch(tmp_path, monkeypatch):
     from codepilot.chat import converse
-    lines = iter(["订单舍入有误", "以分为单位", "/fix"])
+    lines = iter(["订单舍入有误", "以分为单位", "/fix", "确认"])
     monkeypatch.setattr("builtins.input", lambda _: next(lines))
     model = SimpleNamespace(complete=lambda *a, **kw: SimpleNamespace(text="请补充单位"))
     calls = []
@@ -110,7 +110,7 @@ def test_paid_cart_repair(tmp_path):
 @pytest.mark.parametrize("decision,flag", [("写回", "--approve"), ("拒绝", "--reject"), ("", None)])
 def test_chat_writeback_requires_explicit_decision(tmp_path, monkeypatch, decision, flag):
     from codepilot.chat import converse
-    lines = iter(["修复数量计算", "/fix", decision])
+    lines = iter(["修复数量计算", "/fix", "确认", decision])
     monkeypatch.setattr("builtins.input", lambda _: next(lines))
     calls = []
 
