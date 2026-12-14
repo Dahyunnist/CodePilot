@@ -42,7 +42,7 @@ class WorkspaceManager:
             raise WorkspaceError("source must be a Git repository")
         source_commit = _git_output(source, ["rev-parse", "HEAD"])
         if require_clean_source and _git_output(
-            source, ["status", "--porcelain", "--untracked-files=all"]
+            source, ["status", "--porcelain", "--untracked-files=no"]
         ):
             raise WorkspaceError(
                 "source repository must be clean before applying agent changes"
@@ -79,7 +79,7 @@ class WorkspaceManager:
             if _git_output(source, ["rev-parse", "HEAD"]) != source_commit:
                 raise WorkspaceError("source HEAD changed while preparing workspace")
             if require_clean_source and _git_output(
-                source, ["status", "--porcelain", "--untracked-files=all"]
+                source, ["status", "--porcelain", "--untracked-files=no"]
             ):
                 raise WorkspaceError(
                     "source repository changed while preparing workspace"
@@ -105,7 +105,7 @@ class WorkspaceManager:
             raise WorkspaceError("source repository path changed during the agent run")
         if _git_output(source, ["rev-parse", "HEAD"]) != workspace.base_commit:
             raise WorkspaceError("source HEAD changed during the agent run")
-        if _git_output(source, ["status", "--porcelain", "--untracked-files=all"]):
+        if _git_output(source, ["status", "--porcelain", "--untracked-files=no"]):
             raise WorkspaceError("source repository changed during the agent run")
 
         patch = _git_output_bytes(

@@ -164,6 +164,9 @@ def _print_pending_approval(state: dict[str, object], run_id: str, state_db: Pat
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="codepilot", description="基于大模型的代码仓库修复工具")
     subparsers = parser.add_subparsers(dest="command", required=True)
+    chat = subparsers.add_parser("chat", help="用自然语言讨论问题，输入 /fix 后启动隔离修复")
+    chat.add_argument("--repo", type=Path, default=Path.cwd())
+    chat.add_argument("--test-command", default="python -m pytest -q")
     run_parser = subparsers.add_parser("run", help="运行一个仓库修复任务")
     run_parser.add_argument("--repo", required=True, type=Path, help="仓库路径")
     run_parser.add_argument("--task", required=True, help="用中文描述要修复的问题")
@@ -171,10 +174,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--skill", choices=tuple(SKILLS), help="可选的受限修复工作流"
     )
     run_parser.add_argument("--test-command", required=True, help="pytest 测试命令")
-    run_parser.add_argument("--max-steps", type=int, default=12, help="模型最多交互步数")
+    run_parser.add_argument("--max-steps", type=int, default=16, help="模型最多交互步数（默认 16）")
     run_parser.add_argument("--max-test-attempts", type=int, default=3, help="最多运行测试次数")
     run_parser.add_argument("--max-elapsed", type=float, default=300, help="最长运行秒数")
-    run_parser.add_argument("--max-tokens", type=int, default=40_000, help="模型 token 总预算（默认 40000）")
+    run_parser.add_argument("--max-tokens", type=int, default=64_000, help="模型 token 总预算（默认 64000）")
     run_parser.add_argument("--context-budget-chars", type=int, default=30_000, help="模型上下文字符预算")
     run_parser.add_argument("--test-timeout", type=float, default=30, help="单次测试超时秒数")
     run_parser.add_argument(
@@ -189,6 +192,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--apply-to-repo",
         action="store_true",
         help="测试通过后，将补丁安全应用回 --repo 指定的仓库",
+    )
+    run_parser.add_argument(
+        "--auto-approve-writeback",
+        action="store_true",
+        help="完整测试通过后自动批准安全回写；必须同时指定 --apply-to-repo",
     )
     run_parser.add_argument("--state-db", type=Path, default=Path("reports/run-state.sqlite"), help="持久化运行状态的 SQLite 文件")
     run_parser.add_argument("--tool-backend", choices=("builtin", "mcp"), default="builtin", help="内置 ToolRegistry 或 MCP 子进程")
@@ -207,9 +215,19 @@ def main(
     argv: Sequence[str] | None = None,
     *,
     model_client: ModelLike | None = None,
+    on_result=None,
 ) -> int:
     """Parse arguments, run the agent, print its report, and return an exit code."""
     args = build_parser().parse_args(argv)
+    if args.command == "chat":
+        from codepilot.chat import converse
+        try:
+            return converse(args, model_client or ModelClient(ModelConfig.from_env()), main)
+        except (EOFError, KeyboardInterrupt):
+            return 0
+        except (ValueError, RuntimeError) as exc:
+            print(f"对话中断，已保留本地文件。{type(exc).__name__}", file=sys.stderr)
+            return 2
     if args.command == "resume":
         try:
             trace = TraceLogger(args.reports_root / "traces" / f"{args.run_id}.jsonl", args.run_id)
@@ -240,7 +258,10 @@ def main(
             result.report_file = write_markdown_report(
                 result, args.reports_root / "runs" / f"{args.run_id}.md"
             )
-            print(format_run_report(result))
+            if on_result is None:
+                print(format_run_report(result))
+            else:
+                on_result(result)
             if "__interrupt__" in state:
                 _print_pending_approval(state, args.run_id, args.state_db)
                 return 3
@@ -249,6 +270,9 @@ def main(
         except (ValueError, OSError, WorkspaceError) as exc:
             print(f"错误：{exc}", file=sys.stderr)
             return 2
+    if args.auto_approve_writeback and not args.apply_to_repo:
+        print("错误：--auto-approve-writeback 必须同时指定 --apply-to-repo", file=sys.stderr)
+        return 2
     repo = args.repo.resolve()
     if not repo.is_dir() or not (repo / ".git").exists():
         print("错误：--repo 必须指向 Git 仓库", file=sys.stderr)
@@ -344,6 +368,7 @@ def main(
             "host_tests_approved": args.approve_host_tests,
             "reports_root": str(args.reports_root),
             "tool_backend": args.tool_backend,
+            "auto_approve_writeback": args.auto_approve_writeback,
         },
         tracer=trace,
     )
@@ -356,11 +381,21 @@ def main(
     result.report_file = write_markdown_report(result, report_path)
     if args.result_json:
         write_json_run_report(result, args.result_json)
-    print(format_run_report(result))
+    if on_result is None:
+        print(format_run_report(result))
+    else:
+        on_result(result)
     if "__interrupt__" in state:
         _print_pending_approval(state, run_id, args.state_db)
         return 3
-    print(f"回写状态：{state.get('delivery', '未执行')}")
+    delivery = state.get("delivery", "未执行")
+    if delivery == "applied":
+        print("补丁已写回原仓库。你可以在原目录复跑测试，查看 git diff 后决定是否提交。")
+    elif result.status == "success":
+        print("隔离测试已通过。修改保留在工作区，原仓库未更新。")
+    elif result.test_result and result.test_result.ok:
+        print("隔离测试通过了，但交付没有完成。请先查看上面的错误和工作区差异。")
+    print(f"回写状态：{delivery}")
     return 0 if result.status == "success" else 1
 
 

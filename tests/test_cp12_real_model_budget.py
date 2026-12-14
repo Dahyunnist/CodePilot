@@ -168,12 +168,13 @@ def test_budget_failure_is_not_reported_as_success_and_reason_is_sanitized():
     assert runner._classify_run_status([row], provider_requests=0) == "failed_before_model_calls"
 
 
-def test_cp12_uses_dedicated_bounded_skill_without_raising_general_cap():
+def test_builtin_skills_share_the_global_token_cap():
     from codepilot.skills import get_skill
 
     skill = get_skill("synthetic-repair-eval")
-    assert skill.max_total_tokens == 32_000
-    assert get_skill("pytest-failure-triage").max_total_tokens == 18_000
+    assert skill.max_total_tokens == 64_000
+    assert get_skill("pytest-failure-triage").max_total_tokens == 64_000
+    assert get_skill("api-contract-check").max_total_tokens == 64_000
 
 
 @pytest.mark.parametrize(
@@ -326,7 +327,7 @@ def test_budget_diagnostics_report_effective_caps_without_content():
 
     assert diagnostics == {
         "caps": {
-            "max_total_tokens_effective": 18_000,
+            "max_total_tokens_effective": 48_000,
             "max_elapsed_seconds": 180,
             "max_steps": 10,
             "max_test_attempts": 3,

@@ -1,5 +1,6 @@
 """Precise repository editing and diff tools."""
 
+import re
 import subprocess
 from pathlib import Path
 
@@ -19,15 +20,26 @@ def apply_patch(repo_root: Path, path: str, old_text: str, new_text: str) -> str
         raise PatchError("path is not a file")
 
     try:
-        content = target.read_text(encoding="utf-8")
+        content = target.read_bytes().decode("utf-8")
     except UnicodeDecodeError as exc:
         raise PatchError("file is not UTF-8 text") from exc
 
-    matches = content.count(old_text)
-    if matches != 1:
+    # Map normalized match offsets to original bytes without rewriting unrelated lines.
+    newline = re.compile(r"\r\n?|\n")
+    needle = newline.sub("\n", old_text)
+    normalized = newline.sub("\n", content)
+    start = normalized.find(needle)
+    if start < 0 or normalized.find(needle, start + 1) >= 0:
+        matches = max(2, normalized.count(needle)) if start >= 0 else 0
         raise PatchError(f"old_text must match exactly once; found {matches}")
-
-    target.write_text(content.replace(old_text, new_text, 1), encoding="utf-8")
+    end = start + len(needle)
+    if "\r\n" in content:
+        offsets = [m.start() - i for i, m in enumerate(re.finditer("\r\n", content))]
+        start += sum(pos < start for pos in offsets)
+        end += sum(pos < end for pos in offsets)
+    separator = newline.search(content, start) or newline.search(content)
+    replacement = newline.sub(separator.group() if separator else "\n", new_text)
+    target.write_bytes((content[:start] + replacement + content[end:]).encode("utf-8"))
     return f"updated {path}"
 
 

@@ -97,7 +97,7 @@ class GitHubTaskRunner:
                        "--workspace-root", str(artifacts / "agent-workspaces"),
                        "--reports-root", str(artifacts), "--state-db", str(artifacts / "run-state.sqlite"),
                        "--result-json", str(result_path),
-                       "--max-steps", "12", "--max-elapsed", "300", "--max-tokens", "40000",
+                       "--max-steps", "12", "--max-elapsed", "300", "--max-tokens", "64000",
                        "--apply-to-repo"]
             runner_environment = os.environ.copy()
             runner_environment["CODEPILOT_WARM_SANDBOX_POOL"] = "1"

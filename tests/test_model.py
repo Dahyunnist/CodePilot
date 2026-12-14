@@ -177,6 +177,35 @@ def test_returns_structured_tool_call() -> None:
     assert completions.request["tools"][0]["function"]["name"] == "calculator"
 
 
+def test_preserves_provider_reasoning_content_for_followup_requests() -> None:
+    response = SimpleNamespace(
+        choices=[
+            SimpleNamespace(
+                message=SimpleNamespace(
+                    content=None,
+                    reasoning_content="analysis-token-keep",
+                    tool_calls=[
+                        SimpleNamespace(
+                            id="call-1",
+                            function=SimpleNamespace(
+                                name="calculator",
+                                arguments='{"operation":"add","left":1,"right":2}',
+                            ),
+                        )
+                    ],
+                )
+            )
+        ]
+    )
+    client = ModelClient(model_config(), sdk_client=fake_sdk(FakeCompletions(response)))
+
+    reply = client.complete([ChatMessage(role="user", content="add")], DEMO_TOOL_SPECS)
+    assistant_message = reply.to_assistant_message().to_api_dict()
+
+    assert assistant_message["reasoning_content"] == "analysis-token-keep"
+    assert assistant_message["tool_calls"][0]["id"] == "call-1"
+
+
 def test_rejects_invalid_tool_arguments_json() -> None:
     raw_call = SimpleNamespace(
         id="call-1",
@@ -191,8 +220,56 @@ def test_rejects_invalid_tool_arguments_json() -> None:
         model_config(), sdk_client=fake_sdk(FakeCompletions(response=response))
     )
 
-    with pytest.raises(ModelResponseError, match="not valid JSON"):
+    with pytest.raises(ModelResponseError, match="not valid JSON") as error:
         client.complete([ChatMessage(role="user", content="echo")])
+
+    assert error.value.retryable is True
+    assert error.value.diagnostic == {
+        "failure_reason_code": "malformed_tool_arguments",
+        "retryable": True,
+    }
+
+
+def test_accepts_literal_newlines_in_tool_argument_strings() -> None:
+    raw_call = SimpleNamespace(
+        id="call-multiline",
+        function=SimpleNamespace(
+            name="echo", arguments='{"text":"first line\nsecond line"}'
+        ),
+    )
+    response = SimpleNamespace(
+        choices=[
+            SimpleNamespace(message=SimpleNamespace(content=None, tool_calls=[raw_call]))
+        ]
+    )
+    client = ModelClient(
+        model_config(), sdk_client=fake_sdk(FakeCompletions(response=response))
+    )
+
+    reply = client.complete([ChatMessage(role="user", content="echo")])
+
+    assert reply.tool_calls[0].arguments == {"text": "first line\nsecond line"}
+
+
+def test_preserves_unescaped_windows_paths_in_tool_arguments() -> None:
+    raw_call = SimpleNamespace(
+        id="call-windows-path",
+        function=SimpleNamespace(
+            name="echo", arguments=r'{"path":"src\odd.py"}'
+        ),
+    )
+    response = SimpleNamespace(
+        choices=[
+            SimpleNamespace(message=SimpleNamespace(content=None, tool_calls=[raw_call]))
+        ]
+    )
+    client = ModelClient(
+        model_config(), sdk_client=fake_sdk(FakeCompletions(response=response))
+    )
+
+    reply = client.complete([ChatMessage(role="user", content="echo")])
+
+    assert reply.tool_calls[0].arguments == {"path": r"src\odd.py"}
 
 
 def test_wraps_sdk_errors() -> None:
@@ -288,3 +365,32 @@ def test_input_token_upper_bound_refuses_request_before_network() -> None:
     assert completions.request is None
     assert client.last_input_token_upper_bound > 3_000
 
+
+
+def test_deepseek_tool_history_omits_only_unreplayable_text_turn():
+    response = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="ok", tool_calls=[]))])
+    completions = FakeCompletions(response=response)
+    config = ModelConfig(model="deepseek-v4-flash", api_key="test-key", base_url="https://api.deepseek.com")
+    client = ModelClient(config, sdk_client=fake_sdk(completions))
+    client.complete([
+        ChatMessage(role="user", content="repair"),
+        ChatMessage(role="assistant", content="Earlier assistant response compacted."),
+        ChatMessage(role="developer", content="continue"),
+        ChatMessage(role="assistant", content="pending", reasoning_content="fixture"),
+    ], DEMO_TOOL_SPECS)
+    assert [m["content"] for m in completions.request["messages"]] == ["repair","continue","pending"]
+
+
+def test_direct_json_does_not_change_agent_defaults():
+    response = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="{}", tool_calls=[]))])
+    completions = FakeCompletions(response=response)
+    client = ModelClient(ModelConfig(model="deepseek-v4-flash", api_key="test-key"), sdk_client=fake_sdk(completions))
+    messages = [ChatMessage(role="user", content="json")]
+    client.complete(messages, direct_json=True)
+    assert completions.request["response_format"]["type"] == "json_object"
+    assert completions.request["extra_body"]["thinking"]["type"] == "disabled"
+    with pytest.raises(ValueError):
+        client.complete(messages, DEMO_TOOL_SPECS, direct_json=True)
+    client.complete(messages)
+    assert "response_format" not in completions.request
+    assert "extra_body" not in completions.request

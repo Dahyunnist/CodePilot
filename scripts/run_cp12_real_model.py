@@ -537,7 +537,8 @@ def _safe_path(relative: object) -> Path:
 
 
 def _hash(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    # Frozen fixtures are text; normalize Windows checkout CRLF to Git's LF hash.
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
 def _check_manifest() -> tuple[dict, str]:

@@ -36,6 +36,19 @@ _READ_AND_PATCH = frozenset(
     }
 )
 
+_SYNTHETIC_REPAIR_TOOLS = frozenset(
+    {
+        "read_project_instructions",
+        "list_files",
+        "read_file",
+        "search_code",
+        "apply_patch",
+        "run_selected_tests",
+        "run_tests",
+        "git_diff",
+    }
+)
+
 SKILLS: dict[str, RepairSkill] = {
     "pytest-failure-triage": RepairSkill(
         schema_version=1,
@@ -59,9 +72,9 @@ SKILLS: dict[str, RepairSkill] = {
             "需求存在歧义时暂停并向用户确认，不猜测行为契约。",
         ),
         allowed_tools=_READ_AND_PATCH | {"suggest_tests"},
-        max_steps=10,
+        max_steps=16,
         max_test_attempts=3,
-        max_total_tokens=18_000,
+        max_total_tokens=64_000,
     ),
     "synthetic-repair-eval": RepairSkill(
         schema_version=1,
@@ -74,17 +87,19 @@ SKILLS: dict[str, RepairSkill] = {
             "必需：仓库内 pytest 命令",
         ),
         instructions=(
-            "只处理给定隔离仓库和合成任务。先读失败测试及实现，再做最小修复。运行指定测试并核对差异。"
+            "只处理给定隔离仓库和合成任务。先读取完整失败测试及相关实现，把每个失败映射到根因后再统一提交最小补丁；"
+            "每次 read_file 都必须使用仓库相对路径，并在 reason 字段用简体中文说明与测试相关的读取理由。"
+            "不要在未覆盖全部失败根因时反复试补丁或重复读取。运行指定完整测试，修复全部失败后检查差异并结束。"
             "不得访问仓库外文件、网络、私有数据或凭据；不得提交。"
         ),
         exit_conditions=(
             "测试通过后总结修改和验证结果。",
             "无法定位根因、测试失败或预算不足时停止并报告真实状态。",
         ),
-        allowed_tools=_READ_AND_PATCH | {"suggest_tests"},
-        max_steps=10,
+        allowed_tools=_SYNTHETIC_REPAIR_TOOLS,
+        max_steps=16,
         max_test_attempts=3,
-        max_total_tokens=32_000,
+        max_total_tokens=64_000,
     ),
     "api-contract-check": RepairSkill(
         schema_version=1,
@@ -110,7 +125,7 @@ SKILLS: dict[str, RepairSkill] = {
         allowed_tools=_READ_AND_PATCH,
         max_steps=12,
         max_test_attempts=4,
-        max_total_tokens=24_000,
+        max_total_tokens=64_000,
     ),
 }
 

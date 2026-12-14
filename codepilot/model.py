@@ -57,6 +57,7 @@ class ModelClient:
         tools: Sequence[ToolSpec] = (),
         *,
         max_completion_tokens: int | None = None,
+        direct_json: bool = False,
     ) -> ModelReply:
         """Return normalized text or structured tool calls."""
         request: dict[str, Any] = {
@@ -68,8 +69,21 @@ class ModelClient:
             if max_completion_tokens is not None
             else self.config.max_completion_tokens
         )
+        if direct_json:
+            if tools:
+                raise ValueError("direct JSON is only for requests without tools")
+            request["response_format"] = {"type": "json_object"}
+            if _uses_deepseek_chat_api(self.config):
+                request["extra_body"] = {"thinking": {"type": "disabled"}}
         if _uses_deepseek_chat_api(self.config):
             request["max_tokens"] = output_limit
+            # A compacted text-only turn lacks the provider's required replay
+            # field. Drop it from tool history without orphaning any tool calls.
+            if tools and any(m.reasoning_content is not None for m in messages):
+                request["messages"] = [
+                    m.to_api_dict() for m in messages
+                    if m.role != "assistant" or m.tool_calls or m.reasoning_content is not None
+                ]
         else:
             request["max_completion_tokens"] = output_limit
         if tools:
@@ -129,6 +143,7 @@ class ModelClient:
             cached_input_tokens = getattr(usage, "prompt_cache_hit_tokens", 0)
         return ModelReply(
             text=message.content,
+            reasoning_content=getattr(message, "reasoning_content", None),
             tool_calls=tool_calls,
             input_tokens=getattr(usage, "prompt_tokens", 0) or 0,
             cached_input_tokens=cached_input_tokens or 0,
@@ -137,10 +152,28 @@ class ModelClient:
 
     @staticmethod
     def _parse_tool_call(raw_call: Any) -> ToolCall:
+        raw_arguments = raw_call.function.arguments
+        if not isinstance(raw_arguments, str):
+            raise ModelResponseError("tool call arguments must be a JSON string")
         try:
-            arguments = json.loads(raw_call.function.arguments)
+            arguments = json.loads(raw_arguments)
         except (TypeError, json.JSONDecodeError) as exc:
-            raise ModelResponseError("tool call arguments are not valid JSON") from exc
+            try:
+                # Some compatible providers emit literal newlines inside patch strings.
+                arguments = json.loads(raw_arguments, strict=False)
+            except (TypeError, json.JSONDecodeError):
+                try:
+                    arguments = json.loads(_escape_invalid_json_string_chars(raw_arguments))
+                except json.JSONDecodeError as repaired_exc:
+                    raise ModelResponseError(
+                        "tool call arguments are not valid JSON "
+                        f"({repaired_exc.msg} at character {repaired_exc.pos})",
+                        retryable=True,
+                        diagnostic={
+                            "failure_reason_code": "malformed_tool_arguments",
+                            "retryable": True,
+                        },
+                    ) from exc
 
         if not isinstance(arguments, dict):
             raise ModelResponseError("tool call arguments must be a JSON object")
@@ -150,6 +183,41 @@ class ModelClient:
             name=raw_call.function.name,
             arguments=arguments,
         )
+
+
+def _escape_invalid_json_string_chars(raw: str) -> str:
+    """Escape raw controls and invalid backslash escapes inside JSON strings."""
+    output: list[str] = []
+    in_string = False
+    index = 0
+    valid_escapes = {'"', "\\", "/", "b", "f", "n", "r", "t", "u"}
+    while index < len(raw):
+        char = raw[index]
+        if not in_string:
+            output.append(char)
+            if char == '"':
+                in_string = True
+            index += 1
+            continue
+        if char == '"':
+            output.append(char)
+            in_string = False
+            index += 1
+            continue
+        if char == "\\":
+            if index + 1 >= len(raw) or raw[index + 1] not in valid_escapes:
+                output.append("\\\\")
+                index += 1
+                continue
+            output.extend((char, raw[index + 1]))
+            index += 2
+            continue
+        if ord(char) < 0x20:
+            output.append("\\n" if char in "\r\n" else "\\t" if char == "\t" else "\\u%04x" % ord(char))
+        else:
+            output.append(char)
+        index += 1
+    return "".join(output)
 
 
 def _uses_deepseek_chat_api(config: ModelConfig) -> bool:

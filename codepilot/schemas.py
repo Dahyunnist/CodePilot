@@ -36,6 +36,7 @@ class ChatMessage(BaseModel):
 
     role: Literal["system", "developer", "user", "assistant", "tool"]
     content: str | None = None
+    reasoning_content: str | None = None
     tool_calls: list[ToolCall] = Field(default_factory=list)
     tool_call_id: str | None = None
 
@@ -57,6 +58,8 @@ class ChatMessage(BaseModel):
         """Serialize only fields accepted by Chat Completions."""
         role = "system" if self.role == "developer" else self.role
         result: dict[str, Any] = {"role": role, "content": self.content}
+        if self.role == "assistant" and self.reasoning_content is not None:
+            result["reasoning_content"] = self.reasoning_content
         if self.tool_calls:
             result["tool_calls"] = [call.to_api_dict() for call in self.tool_calls]
         if self.tool_call_id:
@@ -90,6 +93,7 @@ class ModelReply(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     text: str | None = None
+    reasoning_content: str | None = None
     tool_calls: list[ToolCall] = Field(default_factory=list)
     input_tokens: int = Field(default=0, ge=0)
     cached_input_tokens: int = Field(default=0, ge=0)
@@ -100,6 +104,7 @@ class ModelReply(BaseModel):
         return ChatMessage(
             role="assistant",
             content=self.text,
+            reasoning_content=self.reasoning_content,
             tool_calls=self.tool_calls,
         )
 
@@ -118,7 +123,7 @@ class Task(BaseModel):
     max_steps: int = Field(default=12, ge=1, le=50)
     max_test_attempts: int = Field(default=3, ge=1, le=20)
     max_elapsed_seconds: float = Field(default=300, gt=0)
-    max_total_tokens: int | None = Field(default=40_000, gt=0)
+    max_total_tokens: int | None = Field(default=64_000, gt=0)
     max_context_chars: int = Field(default=30_000, ge=2_000, le=200_000)
 
 

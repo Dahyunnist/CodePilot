@@ -20,7 +20,7 @@ from codepilot.agent import (
     _max_tool_observation_chars,
     _protected_future_tokens,
 )
-from codepilot.model import ModelClientError
+from codepilot.model import ModelClientError, ModelResponseError
 from codepilot.context_selector import ContextSelector
 from codepilot.schemas import (
     ChatMessage,
@@ -217,6 +217,50 @@ def test_retryable_error_does_not_retry_without_opt_in(tmp_path):
     assert "retry" not in {event["event"] for event in events}
 
 
+def test_synthetic_skill_retries_once_after_malformed_tool_arguments(tmp_path):
+    class InvalidArgumentsThenSuccess:
+        def __init__(self):
+            self.calls = 0
+            self.repair_note_seen = False
+
+        def complete(self, messages, tools=(), *, max_completion_tokens=None):
+            self.calls += 1
+            if self.calls == 1:
+                raise ModelResponseError(
+                    "tool call arguments are not valid JSON",
+                    retryable=True,
+                    diagnostic={
+                        "failure_reason_code": "malformed_tool_arguments",
+                        "retryable": True,
+                    },
+                )
+            self.repair_note_seen = any(
+                "不是有效 JSON" in message.content for message in messages
+            )
+            if self.calls == 2:
+                return ModelReply(
+                    tool_calls=[ToolCall(id="valid-tests", name="run_tests", arguments={})]
+                )
+            return ModelReply(text="修复并验证完成。")
+
+    model = InvalidArgumentsThenSuccess()
+    current_task = task(tmp_path).model_copy(
+        update={"skill_id": "synthetic-repair-eval", "max_total_tokens": None}
+    )
+    trace_path = tmp_path / "malformed-tool-retry.jsonl"
+    result = Agent(model, StubTools(), tracer=TraceLogger(trace_path, "bad-json-retry")).run(
+        current_task
+    )
+
+    assert result.status == "success"
+    assert model.calls == 3
+    assert model.repair_note_seen is True
+    events = [json.loads(line) for line in trace_path.read_text(encoding="utf-8").splitlines()]
+    retries = [event for event in events if event["event"] == "retry"]
+    assert len(retries) == 1
+    assert retries[0]["reason"] == "malformed_tool_arguments"
+
+
 def test_loop_returns_observations_to_model(tmp_path) -> None:
     model = ScriptedModel(
         [
@@ -254,6 +298,7 @@ def test_targeted_tests_do_not_satisfy_full_suite_acceptance(tmp_path) -> None:
                 ]
             ),
             ModelReply(text="定向测试通过。"),
+            ModelReply(text="仍未运行完整测试。"),
         ]
     )
 
@@ -439,37 +484,148 @@ def test_repair_focus_limits_exploration_and_allows_patch_test_closeout(tmp_path
 
     assert result.status == "success"
     assert [item.tool_name for item in result.tool_results].count("read_file") == 4
-    assert sum(item.error_type == "policy" for item in result.tool_results) == 1
+    assert sum(item.error_type == "policy" for item in result.tool_results) == 0
     assert [item.tool_name for item in result.tool_results][-2:] == [
         "apply_patch",
         "run_tests",
     ]
     assert model.available_tool_names[2] == set(tool_names)
     assert model.available_tool_names[3] == {
+        "read_file",
         "apply_patch",
         "suggest_tests",
         "run_selected_tests",
         "run_tests",
         "git_diff",
     }
-    assert model.available_tool_names[4] == model.available_tool_names[3]
+    assert model.available_tool_names[4] == model.available_tool_names[3] - {"read_file"}
 
 
-def test_repair_focus_rejects_read_only_tool_requested_outside_schema(tmp_path) -> None:
+def test_repair_focus_allows_bounded_source_reads_but_still_requires_tests(tmp_path) -> None:
     replies = [
         ModelReply(
             tool_calls=[ToolCall(id=f"read-{n}", name="read_file", arguments={})]
         )
         for n in range(1, 5)
-    ] + [ModelReply(text="无法继续安全修复。")]
+    ] + [ModelReply(text="无法继续安全修复。"), ModelReply(text="仍未验证。")]
 
     result = Agent(ScriptedModel(replies), StubTools()).run(task(tmp_path, max_steps=8))
 
-    rejected = [item for item in result.tool_results if item.error_type == "policy"]
     assert result.status == "failed"
-    assert len(rejected) == 1
-    assert "禁止继续只读工具调用" in rejected[0].stderr
+    assert sum(item.tool_name == "read_file" for item in result.tool_results) == 4
+    assert not any(item.error_type == "policy" for item in result.tool_results)
+    assert result.error == "model finished before running the full test suite"
     assert result.test_result is None
+
+
+def test_repair_focus_caps_source_reads_and_continues_to_patch(tmp_path) -> None:
+    replies = [
+        ModelReply(tool_calls=[ToolCall(id=f"read-{n}", name="read_file", arguments={})])
+        for n in range(3)
+    ] + [
+        ModelReply(
+            tool_calls=[
+                ToolCall(id="focus-read", name="read_file", arguments={}),
+                ToolCall(id="repeat-focus-read", name="read_file", arguments={}),
+            ]
+        ),
+        ModelReply(tool_calls=[ToolCall(id="patch", name="apply_patch", arguments={})]),
+        ModelReply(tool_calls=[ToolCall(id="tests", name="run_tests", arguments={})]),
+        ModelReply(text="已修复并通过完整测试。"),
+    ]
+
+    repair_task = task(tmp_path, max_steps=8).model_copy(
+        update={"skill_id": "synthetic-repair-eval"}
+    )
+    model = ScriptedModel(replies)
+    result = Agent(model, StubTools()).run(repair_task)
+
+    assert result.status == "success"
+    assert sum(item.tool_name == "read_file" and item.ok for item in result.tool_results) == 4
+    assert sum(item.tool_name == "read_file" and not item.ok for item in result.tool_results) == 1
+    assert [item.tool_name for item in result.tool_results][-2:] == ["apply_patch", "run_tests"]
+    assert any(
+        "读取请求已被策略拒绝" in (message.content or "")
+        for request in model.requests
+        for message in request
+    )
+
+
+def test_failed_tests_final_reply_gets_one_repair_recovery_turn(tmp_path) -> None:
+    class FailThenPassTools(StubTools):
+        test_calls = 0
+
+        def execute(self, call: ToolCall) -> ToolResult:
+            if call.name == "run_tests":
+                self.test_calls += 1
+                return ToolResult(
+                    tool_name="run_tests",
+                    ok=self.test_calls == 2,
+                    exit_code=0 if self.test_calls == 2 else 1,
+                    stdout="2 passed" if self.test_calls == 2 else "one test failed",
+                )
+            return super().execute(call)
+
+    tools = FailThenPassTools()
+    model = ScriptedModel(
+        [
+            ModelReply(tool_calls=[ToolCall(id="baseline", name="run_tests", arguments={})]),
+            ModelReply(tool_calls=[ToolCall(id="read", name="read_file", arguments={})]),
+            ModelReply(text="我已定位问题。"),
+            ModelReply(tool_calls=[ToolCall(id="patch", name="apply_patch", arguments={})]),
+            ModelReply(tool_calls=[ToolCall(id="verify", name="run_tests", arguments={})]),
+            ModelReply(text="修复完成，测试通过。"),
+        ]
+    )
+
+    result = Agent(model, tools).run(task(tmp_path, max_steps=8))
+
+    assert result.status == "success", result.error
+    assert tools.test_calls == 2
+    assert any(
+        message.role == "developer" and "完整测试仍失败" in (message.content or "")
+        for message in model.requests[3]
+    )
+
+
+def test_synthetic_repair_allows_two_bounded_incomplete_recovery_turns(tmp_path) -> None:
+    model = ScriptedModel(
+        [
+            ModelReply(text="我已定位问题。"),
+            ModelReply(text="我已修改，但未运行测试。"),
+            ModelReply(text="仍无法验证。"),
+        ]
+    )
+    repair_task = task(tmp_path).model_copy(
+        update={"skill_id": "synthetic-repair-eval", "max_steps": 5}
+    )
+
+    result = Agent(model, StubTools()).run(repair_task)
+
+    assert result.status == "failed"
+    assert len(model.requests) == 3
+    assert result.error == "model finished before running the full test suite"
+
+
+def test_synthetic_repair_reserves_larger_patch_completion_budget(tmp_path) -> None:
+    model = ScriptedModel(
+        [ModelReply(text="未完成。"), ModelReply(text="仍未完成。"), ModelReply(text="结束。")]
+    )
+    repair_task = task(tmp_path).model_copy(
+        update={"skill_id": "synthetic-repair-eval", "max_steps": 5}
+    )
+
+    Agent(model, StubTools()).run(repair_task)
+
+    assert model.output_limits[0] == 2_048
+
+
+def test_synthetic_repair_gets_context_room_for_source_and_failure_evidence(tmp_path) -> None:
+    repair_task = task(tmp_path).model_copy(
+        update={"skill_id": "synthetic-repair-eval", "max_context_chars": 30_000}
+    )
+
+    assert _effective_context_budget(repair_task, repository_files=1) == 14_000
 
 
 def test_state_machine_replay_recovers_from_failed_test_then_finishes(tmp_path) -> None:
@@ -546,7 +702,7 @@ def test_state_machine_replay_recovers_from_failed_test_then_finishes(tmp_path) 
 
 
 def test_finishing_without_tests_is_failure(tmp_path) -> None:
-    result = Agent(ScriptedModel([ModelReply(text="done")]), StubTools()).run(
+    result = Agent(ScriptedModel([ModelReply(text="done"), ModelReply(text="still done")]), StubTools()).run(
         task(tmp_path)
     )
 
@@ -567,6 +723,7 @@ def test_agent_cannot_claim_success_while_tests_fail(tmp_path) -> None:
         [
             ModelReply(tool_calls=[ToolCall(id="failed-test", name="run_tests", arguments={})]),
             ModelReply(text="done"),
+            ModelReply(text="仍无法通过测试。"),
         ]
     )
 
@@ -819,6 +976,7 @@ def test_agent_requires_retest_after_successful_patch(tmp_path) -> None:
                 ]
             ),
             ModelReply(text="done"),
+            ModelReply(text="still done"),
         ]
     )
 
@@ -1588,7 +1746,7 @@ def test_skill_prompt_fits_context_when_task_quota_is_18k(tmp_path):
         ChatMessage(role="developer", content=SYSTEM_PROMPT),
         ChatMessage(role="user", content=task_prompt(limited_task)),
     ]
-    model = ScriptedModel([ModelReply(text="analysis complete")])
+    model = ScriptedModel([ModelReply(text="analysis complete"), ModelReply(text="still incomplete")])
 
     result = Agent(model, StubTools()).run(limited_task)
 
@@ -1829,6 +1987,26 @@ def test_fit_context_stops_when_irreducible_messages_exceed_budget() -> None:
     assert sum(len(json.dumps(item.to_api_dict(), ensure_ascii=False)) for item in messages) > 2_000
 
 
+def test_fit_context_compacts_old_assistant_reasoning_and_superseded_guidance() -> None:
+    messages = [
+        ChatMessage(role="system", content="fixed system prompt"),
+        ChatMessage(role="developer", content="old recovery guidance " + "a" * 500),
+        ChatMessage(role="assistant", content="old response " + "b" * 500,
+                    reasoning_content="reasoning " + "c" * 500),
+        ChatMessage(role="developer", content="latest recovery instruction"),
+        ChatMessage(role="user", content="task"),
+    ]
+
+    compacted = _fit_context(messages, 900)
+
+    assert compacted >= 3
+    assert messages[1].content == "Earlier recovery guidance compacted."
+    assert messages[2].content == "Earlier assistant response compacted."
+    assert messages[2].reasoning_content is None
+    assert messages[3].content == "latest recovery instruction"
+    assert sum(len(json.dumps(item.to_api_dict(), ensure_ascii=False)) for item in messages) <= 900
+
+
 def test_agent_fails_when_prompt_alone_exceeds_context_budget(tmp_path) -> None:
     model = ScriptedModel([])
     oversized_task = task(tmp_path)
@@ -1956,3 +2134,41 @@ def test_agent_enforces_elapsed_budget_after_model_call(tmp_path) -> None:
     budget_event = next(event for event in events if event["event"] == "budget_exceeded")
     assert budget_event["run_id"] == budget_event["trace_id"] == "budget-run"
 
+
+def test_baseline_requires_verification_after_early_reply(tmp_path):
+    job = task(tmp_path)
+    job.baseline_test_observation = "FAILED test_cart"
+    model = ScriptedModel([
+        ModelReply(text="已定位"),
+        ModelReply(tool_calls=[ToolCall(id="verify", name="run_tests", arguments={})]),
+        ModelReply(text="已验证"),
+    ])
+    result = Agent(model, StubTools()).run(job)
+    assert result.status == "success" and result.test_result.ok
+    assert len(model.requests) == 3
+
+
+def test_baseline_cannot_run_unbounded_recovery(tmp_path):
+    job = task(tmp_path)
+    job.baseline_test_observation = "FAILED test_cart"
+    model = ScriptedModel([ModelReply(text="done"), ModelReply(text="done")])
+    result = Agent(model, StubTools()).run(job)
+    assert result.status == "failed" and result.test_result is None
+    assert len(model.requests) == 2
+
+
+def test_django_runner_excludes_pytest_only_tool(tmp_path):
+    django = ToolRegistry(tmp_path, ["python", "tests/runtests.py", "expressions.tests"])
+    names = {spec.function.name for spec in django.read_tools()}
+    assert "run_tests" in names and "run_selected_tests" not in names
+    regular = ToolRegistry(tmp_path, ["python", "-m", "pytest"])
+    assert "run_selected_tests" in {spec.function.name for spec in regular.read_tools()}
+
+
+def test_large_repo_with_failing_baseline_respects_user_ceiling(tmp_path):
+    job = task(tmp_path)
+    job.baseline_test_observation = "FAILED tests"
+    job.max_context_chars = 30000
+    assert _effective_context_budget(job, 1000) == 24000
+    job.max_context_chars = 8000
+    assert _effective_context_budget(job, 1000) == 8000

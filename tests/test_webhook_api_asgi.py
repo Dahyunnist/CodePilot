@@ -33,7 +33,16 @@ class WebhookAsgiConcurrencyTests(unittest.TestCase):
             "CODEPILOT_MAX_PENDING_TASKS": "2",
             "CODEPILOT_ENABLE_WEBHOOK_WORKERS": "0",
         }
-        with mock.patch.dict(os.environ, environment):
+        # Restoring the entire Windows environment can discard empty Git config values.
+        from contextlib import ExitStack
+        with ExitStack() as stack:
+            for key, value in environment.items():
+                previous = os.environ.get(key)
+                if previous is None:
+                    stack.callback(os.environ.pop, key, None)
+                else:
+                    stack.callback(os.environ.__setitem__, key, previous)
+                os.environ[key] = value
             app = app_from_environment()
         self.assertEqual(app.state.task_store.max_pending_tasks, 2)
         self.assertIsNone(app.state.worker)

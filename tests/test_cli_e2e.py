@@ -7,7 +7,7 @@ import re
 from collections.abc import Sequence
 from pathlib import Path
 
-from codepilot.cli import main
+from codepilot.cli import build_parser, main
 from codepilot.schemas import ChatMessage, ModelReply, ToolCall, ToolSpec
 from codepilot.workspace import Workspace
 
@@ -559,6 +559,55 @@ def test_cli_can_apply_successful_patch_to_external_repository(tmp_path, capsys)
     assert "拒绝重复恢复" in capsys.readouterr().err
 
 
+def test_cli_auto_applies_verified_patch_in_same_run_and_keeps_untracked_files(tmp_path, capsys) -> None:
+    repo = make_demo_repo(tmp_path)
+    untracked = repo / "reports" / "existing.txt"
+    untracked.parent.mkdir()
+    untracked.write_text("keep this local file\n", encoding="utf-8")
+
+    exit_code = main(
+        [
+            "run", "--repo", str(repo),
+            "--task", "修复 parse_config 的空输入问题。",
+            "--test-command", "python -m pytest tests -q",
+            "--execution", "host", "--approve-host-tests",
+            "--workspace-root", str(tmp_path / "workspaces"),
+            "--reports-root", str(tmp_path / "reports"),
+            "--apply-to-repo", "--auto-approve-writeback",
+        ],
+        model_client=RepairScriptModel(),
+    )
+
+    output = capsys.readouterr().out
+    assert exit_code == 0
+    assert "回写状态：applied" in output
+    assert "if not line:\n            continue" in (repo / "config_parser.py").read_text(encoding="utf-8")
+    assert untracked.read_text(encoding="utf-8") == "keep this local file\n"
+
+
+def test_auto_approve_writeback_requires_apply_flag(tmp_path, capsys) -> None:
+    model = RepairScriptModel()
+    exit_code = main(
+        [
+            "run", "--repo", str(tmp_path), "--task", "repair",
+            "--test-command", "pytest", "--auto-approve-writeback",
+        ],
+        model_client=model,
+    )
+
+    assert exit_code == 2
+    assert not model.requests
+    assert "必须同时指定 --apply-to-repo" in capsys.readouterr().err
+
+
+def test_cli_default_total_token_budget_is_64000() -> None:
+    args = build_parser().parse_args(
+        ["run", "--repo", ".", "--task", "repair", "--test-command", "pytest"]
+    )
+
+    assert args.max_tokens == 64_000
+
+
 def test_cli_missing_checkpoint_does_not_emit_checkpoint_resume(tmp_path, capsys) -> None:
     run_id = "missing-checkpoint"
     reports = tmp_path / "reports"
@@ -634,7 +683,7 @@ def test_cli_invalidates_approval_if_patch_changes_while_paused(tmp_path, capsys
 
 def test_cli_refuses_to_apply_when_external_repository_is_dirty(tmp_path, capsys) -> None:
     repo = make_demo_repo(tmp_path)
-    (repo / "local.py").write_text("uncommitted = True\n", encoding="utf-8")
+    (repo / "config_parser.py").write_text("uncommitted = True\n", encoding="utf-8")
     model = RepairScriptModel()
 
     exit_code = main(
@@ -657,7 +706,7 @@ def test_cli_refuses_to_apply_when_external_repository_is_dirty(tmp_path, capsys
 
     assert exit_code == 2
     assert not model.requests
-    assert (repo / "local.py").read_text(encoding="utf-8") == "uncommitted = True\n"
+    assert (repo / "config_parser.py").read_text(encoding="utf-8") == "uncommitted = True\n"
     assert "must be clean" in capsys.readouterr().err
 
 

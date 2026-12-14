@@ -87,6 +87,10 @@ class ToolRegistry:
         self._tools: dict[str, Tool[Any]] = {}
         types = BUILTIN_TOOL_TYPES if tool_types is None else tool_types
         for tool_type in types:
+            # Selected tests currently implement pytest paths only.
+            if (test_command[1:2] == ["tests/runtests.py"]
+                    and tool_type.name == "run_selected_tests"):
+                continue
             self.register_tool(tool_type(self.context))
 
     def register_tool(self, tool: Tool[Any]) -> None:

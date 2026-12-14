@@ -266,6 +266,24 @@ def _build_graph(
                 span_id=window["approval_span_id"],
                 parent_span_id=window["parent_span_id"],
             )
+        if state.get("runtime", {}).get("auto_approve_writeback") is True:
+            approved = True
+            expired = False
+            trace(
+                "writeback_approval_decided",
+                state,
+                approved=True,
+                expired=False,
+                auto_approved=True,
+                patch_sha256=state["patch_sha256"],
+                span_id=window["approval_span_id"],
+                parent_span_id=window["parent_span_id"],
+            )
+            return {
+                "approval": approved,
+                "approval_expired": expired,
+                "approval_expires_at": window["expires_at"],
+            }
         decision = interrupt(
             {
                 "type": "repository_writeback_approval",

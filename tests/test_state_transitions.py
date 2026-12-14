@@ -9,7 +9,7 @@ def make_state():
 
 
 def test_default_task_has_total_token_budget():
-    assert make_state().task.max_total_tokens == 40_000
+    assert make_state().task.max_total_tokens == 64_000
 
 
 def test_state_transition_allows_pause_resume_and_rejects_terminal_resume():

@@ -25,7 +25,16 @@ def test_builtin_skills_define_inputs_tools_budgets_and_exit_guidance():
     assert pytest_skill is not None and api_skill is not None
     assert "run_tests" in pytest_skill.allowed_tools
     assert "apply_patch" in api_skill.allowed_tools
-    assert pytest_skill.max_total_tokens == 18_000
+    assert pytest_skill.max_total_tokens == 64_000
+    assert api_skill.max_total_tokens == 64_000
+    assert pytest_skill.max_steps == 16
+    synthetic_skill = get_skill("synthetic-repair-eval")
+    assert synthetic_skill is not None
+    assert synthetic_skill.max_steps == 16
+    assert synthetic_skill.max_total_tokens == 64_000
+    assert "read_file" in synthetic_skill.allowed_tools
+    assert "run_tests" in synthetic_skill.allowed_tools
+    assert "project_map" not in synthetic_skill.allowed_tools
     assert api_skill.max_steps == 12
     assert "完整测试" in pytest_skill.instructions
     assert "兼容性" in api_skill.instructions
@@ -79,7 +88,7 @@ def test_task_prompt_includes_selected_skill_and_limits(tmp_path):
 
     assert "API 契约检查与跨文件修复" in prompt
     assert "公开入口、schema/类型定义" in prompt
-    assert "24000 tokens" in prompt
+    assert "64000 tokens" in prompt
     assert "退出条件" in prompt
     assert "输入契约" in prompt
     assert "必需：相关测试命令" in prompt
@@ -270,7 +279,7 @@ def test_skill_budget_exhaustion_fails_closed_before_model_call(tmp_path):
 def test_skill_exit_condition_cannot_report_success_without_verification(tmp_path):
     (tmp_path / ".git").mkdir()
     model = SkillModel()
-    model.replies = [ModelReply(text="已修复，测试全部通过。")]
+    model.replies = [ModelReply(text="已修复，测试全部通过。"), ModelReply(text="仍未验证。")]
     result = Agent(model, SkillTools()).run(Task(repo_path=tmp_path, instruction="修复测试失败", test_command=["python", "-m", "pytest"], skill_id="pytest-failure-triage"))
     assert result.status != "success"
     assert result.error == "model finished before running the full test suite"

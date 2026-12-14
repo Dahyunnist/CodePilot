@@ -2,6 +2,43 @@
 
 面向 Python 仓库的代码修复 Agent 原型。它通过 OpenAI 兼容接口调用模型，使用注册工具搜索、读取和修改仓库文件，在独立 Git 工作副本中运行 pytest，并记录 JSONL 轨迹和结果。
 
+## 对话式修复
+
+在已配置模型、Docker 和 codepilot-runner:0.1 的环境中，从 CodePilot 根目录运行以下命令。把路径换成待修复的 Git 仓库。
+
+```cmd
+python -m codepilot chat --repo E:\trial\basic-bug-demo-2
+```
+
+先说观察到的行为，再补充预期。例如“商品小计满 100 元仍收取 5 元运费”。对话阶段仅讨论输入内容，最近 12 条消息会发送给已配置的模型。不要输入密钥或私有数据。
+
+输入 `/fix` 后，本轮用户描述会成为修复任务。工具会在隔离工作区读代码、生成补丁并运行测试，相关代码可能进入模型上下文。默认测试命令为 `python -m pytest -q`，启动对话时可通过 `--test-command` 指定。查看差异后输入“写回”或“拒绝”，回车保留待审批状态。输入 `/clear` 清空对话，`/exit` 退出。
+
+LangGraph 管理模型、工具、请求重试及终止路由。外层工作流保留 SQLite 检查点和写回审批。
+
+### 额外测试
+
+安装 server 和 dev 依赖后运行 `python -m pytest tests/test_chat_remote.py -q`。默认仅测试本地对话和回环 TCP。以下两项需显式配置。
+
+- 设置 `CP_PAID_CART=1` 后运行 `python -m pytest tests/test_chat_remote.py -k paid_cart -q`，使用真实模型与 Docker 修复两个模块。
+- 仅在专用测试接收端配置 `example/repo`，关闭执行 worker。将 HTTPS 完整路径（含 /webhooks/github）和独立测试密钥分别放入环境变量 `CP_TEST_WEBHOOK_URL`、`CP_TEST_WEBHOOK_SECRET`。运行 `python -m pytest tests/test_chat_remote.py -k remote_signed -q`，检查错误签名、正确签名和重复投递。该测试会在接收端创建一条合成任务。
+
+### 终端快捷键
+
+交互式终端支持 Tab 命令补全、↑ 回看输入、Esc 后按 Enter 插入换行。输入 `/status` 查看当前仓库、模型与对话 token 计数，`/help` 查看命令。状态栏只统计本次对话收到的用量，修复任务单独显示。管道输入使用纯文本模式。
+
+### 2026-12-13 本地开发集回归
+
+- 100 个合成 Python 表达式修复样例覆盖数字、文本、集合、排序、计费、日期、矩阵及组合算法。离线测试使用参考补丁，核对失败基线、精确替换和修改后行为。运行 `python -m pytest tests/test_repair100.py -q`。
+- 真实模型表达式诊断首轮 96/100，4 个失败项各单独补测一次后 100/100，共 38 次请求、24.28 秒。仅发送要求、错误表达式和示例输入。模型输出在无网络只读容器评分。这组数据不能代表完整仓库自主修复率。
+- Django 四个公开 SWE-bench 实例的指定回归测试首轮 3/4，调整后同批重跑 4/4，相关测试类合计 62 项通过。各题使用相应源码和可见测试，共用 django-10924 镜像。未执行官方全量 harness，未覆盖所有隐藏测试。
+- 以下命令会产生模型费用。Django 命令要求本地已有对应 CP2 源码、可见测试及指定镜像。每轮使用新的隔离目录。
+
+```cmd
+python -m scripts.run_repair100 --execute
+python -m scripts.run_django_batch ..\codepilot-safe-validation\evals\public_cases\cp2\cases 10924 11001 11099 11133 --execute
+```
+
 ## 解决的问题
 
 大型代码库中的缺陷常跨文件、测试和项目约束，人工定位与回归验证耗时，也容易误改源仓。CodePilot 用隔离工作副本、定向测试和预算门控控制写回风险、验证补丁并限制模型费用；工具轨迹支持复核调用过程。
@@ -19,7 +56,7 @@
   -> RunResult、JSONL trace、补丁差异
 ```
 
-`ToolRegistry` 负责向模型提供工具 schema，并校验和分发调用。Agent 只在最新完整测试通过后报告成功。外部仓库写回需单独审批和复核。
+`ToolRegistry` 负责向模型提供工具 schema，并校验和分发调用。Agent 只在最新完整测试通过后报告成功。默认只保留隔离工作副本；需写回时显式指定 `--apply-to-repo`。增加 `--auto-approve-writeback` 后，CodePilot 会在完整测试通过、补丁复核和写回前重验通过后，在同一次运行内自动写回。
 
 ## GitHub Webhook 与隔离任务队列
 
@@ -91,6 +128,8 @@ python -m codepilot run `
   --docker-image codepilot-runner:0.1
 ```
 
+默认总 token 预算为 64,000；`--max-tokens` 可覆盖单次运行预算。要在同一次成功运行中自动写回源仓库，增加 `--apply-to-repo --auto-approve-writeback`。自动写回仍要求源仓库没有已跟踪改动；未跟踪文件会保留，若补丁与同名文件冲突则拒绝应用。写回前 CodePilot 会重新运行完整测试。
+
 运行副本与源仓库隔离。模型只能调用已注册工具；测试命令受 pytest 策略限制。Trace 不保存源码、补丁正文、标准输出、标准错误或密钥值。测试容器无网络并受资源限制，但 Docker Desktop 和宿主内核仍处于信任边界。
 
 ## CP-3/CP-4 离线验证
@@ -137,7 +176,7 @@ CP-2 真实模型与 baseline 评测仍被项目级用量、余额和完整预�
 
 2026-12-02 在同一冻结的 12 道公开合成题上运行 5 轮，均非盲测。R1–R5 共 60 次 fixture 尝试、293 次模型请求，估算费用 ¥2.10604275。Agent 仅有 6/60 次正常结束且复测通过；fixture 测试为 57/60 通过。两项指标不可互换，也不代表独立题目成功率或生产泛化。R5 单轮为 4/12 正常完成、3/12 预算拦截、5/12 模型请求错误；测试 12/12 通过仍未达到 Agent 验收。分轮结果见[脱敏汇总](docs/learning/cp12-real-model-runs-2026-12-02.csv)和[失败分析](docs/learning/cp12-real-model-failure-analysis-2026-12-02.md)。原始逐题报告、账单 CSV、余额和本地预算账本不提交。
 
-当前评测专用技能上限为 32,000 tokens，普通 `pytest-failure-triage` 仍为 18,000。新 runner 在脱敏报告中记录预算上限、观测计数和白名单数值轨迹；不保存提示、工具参数、测试输出或补丁正文。历史运行无轨迹，R1–R4 的具体预算根因仍未知；R5 的 5 个模型错误仍未分类。`suggest_tests` 耗时节省尚未测量，不作简历量化结论。
+历史 CP12 评测使用过 32,000-token 专用上限；当前普通运行和内置修复技能默认上限为 64,000 tokens，`pytest-failure-triage` 与 `synthetic-repair-eval` 默认最多 16 个模型步骤。新 runner 在脱敏报告中记录预算上限、观测计数和白名单数值轨迹；不保存提示、工具参数、测试输出或补丁正文。历史运行无轨迹，R1–R4 的具体预算根因仍未知；R5 的 5 个模型错误仍未分类。`suggest_tests` 耗时节省尚未测量，不作简历量化结论。
 
 现有 `eval_results` CSV 有 12 行，但不含首次通过标记、迭代次数定义或 `suggest_tests` 耗时列。因此首次通过率、平均修复迭代数和节省时间均不可计算；不从 steps 或总耗时推算。
 
