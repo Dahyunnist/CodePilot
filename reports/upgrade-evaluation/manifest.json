@@ -1,0 +1,31 @@
+{
+  "split": "synthetic-scripted-public",
+  "tasks": [
+    {
+      "id": "inventory",
+      "issue": "可售库存先扣预留，批量订单按件数乘单价",
+      "files": {
+        "stock.py": "def available(total, held):\n    return total + held\n",
+        "order.py": "from stock import available as free\n\ndef quote(total, held, price):\n    return free(total, held) + price\n",
+        "test_order.py": "from order import quote\n\ndef test_order():\n    assert quote(9, 2, 3) == 21\n"
+      },
+      "symbol": "stock.available",
+      "sha256": "54fac70a2f9bf65ad703415f7e0cfe0e84092eb1b28aac3e0936576111e9f8a8"
+    },
+    {
+      "id": "expiry",
+      "issue": "会话到期时失效，接口须将毫秒转换为秒",
+      "files": {
+        "clockrule.py": "def valid(now, end):\n    return now <= end\n",
+        "session.py": "import clockrule as rule\n\ndef active(ms, end):\n    return rule.valid(ms, end)\n",
+        "test_session.py": "from session import active\n\ndef test_session():\n    assert active(9000, 10)\n    assert not active(10000, 10)\n"
+      },
+      "symbol": "clockrule.valid",
+      "sha256": "e4a39519f5919f3e0eba34eb5c5ee59d76c43fe84f7f4706148a169406e2e178"
+    }
+  ],
+  "real_repository": "blocked: no new licensed frozen checkout",
+  "max_steps": 12,
+  "max_total_tokens": 64000,
+  "max_elapsed_seconds": 300
+}

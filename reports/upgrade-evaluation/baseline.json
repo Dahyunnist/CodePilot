@@ -1,0 +1,183 @@
+{
+  "kind": "synthetic-scripted-public",
+  "command": [
+    "python",
+    "-m",
+    "pytest",
+    "-q"
+  ],
+  "commit": "3cfe06035fdc039839363acb498e1f00f06f4907",
+  "image": "sha256:63ab657a3fb781be42c7b5955c3a63b0fd395c938c16d359bbe56bdf861ae9a5",
+  "manifest_sha256": "e436c3abe006e637b2e55d10926890c67ff585edccfa6b4a588898061cef4974",
+  "scorer_sha256": "574a718a0eb6defd579b89e6e51fe32201871572733d42b2236447168955fc6a",
+  "python": "3.12.16",
+  "dependencies": {
+    "langgraph": "1.2.25",
+    "pytest": "9.2.0",
+    "pydantic": "2.14.4"
+  },
+  "cases": [
+    {
+      "id": "inventory",
+      "baseline_exit": 1,
+      "status": "success",
+      "failure": null,
+      "visible": true,
+      "independent": true,
+      "hidden": null,
+      "changed_files": [
+        "order.py",
+        "stock.py"
+      ],
+      "first_pass": true,
+      "script_calls": 7,
+      "invalid_calls": 0,
+      "scope_violations": 0,
+      "provider_calls": 0,
+      "tokens": 0,
+      "cost": 0,
+      "elapsed_ms": 2105,
+      "trace": [
+        {
+          "tool": "find_references",
+          "ok": true,
+          "exit": null,
+          "error": null,
+          "ms": 1,
+          "reference_found": false
+        },
+        {
+          "tool": "apply_patch",
+          "ok": true,
+          "exit": null,
+          "error": null,
+          "ms": 0,
+          "reference_found": null
+        },
+        {
+          "tool": "apply_patch",
+          "ok": true,
+          "exit": null,
+          "error": null,
+          "ms": 0,
+          "reference_found": null
+        },
+        {
+          "tool": "suggest_tests",
+          "ok": true,
+          "exit": null,
+          "error": null,
+          "ms": 2,
+          "reference_found": null
+        },
+        {
+          "tool": "run_selected_tests",
+          "ok": true,
+          "exit": 0,
+          "error": null,
+          "ms": 347,
+          "reference_found": null
+        },
+        {
+          "tool": "run_tests",
+          "ok": true,
+          "exit": 0,
+          "error": null,
+          "ms": 335,
+          "reference_found": null
+        },
+        {
+          "tool": "git_diff",
+          "ok": true,
+          "exit": null,
+          "error": null,
+          "ms": 1,
+          "reference_found": null
+        }
+      ],
+      "patch": "diff --git a/order.py b/order.py\nindex 6c54b07..4d04458 100644\n--- a/order.py\n+++ b/order.py\n@@ -1,4 +1,4 @@\n from stock import available as free\n \n def quote(total, held, price):\n-    return free(total, held) + price\n+    return free(total, held) * price\ndiff --git a/stock.py b/stock.py\nindex 2c32732..d552581 100644\n--- a/stock.py\n+++ b/stock.py\n@@ -1,2 +1,2 @@\n def available(total, held):\n-    return total + held\n+    return total - held\n",
+      "patch_sha256": "a27b87376bab81c4e546c9841fbb2cb710b298185fd093c39306380353387f4a"
+    },
+    {
+      "id": "expiry",
+      "baseline_exit": 1,
+      "status": "success",
+      "failure": null,
+      "visible": true,
+      "independent": true,
+      "hidden": null,
+      "changed_files": [
+        "clockrule.py",
+        "session.py"
+      ],
+      "first_pass": true,
+      "script_calls": 7,
+      "invalid_calls": 0,
+      "scope_violations": 0,
+      "provider_calls": 0,
+      "tokens": 0,
+      "cost": 0,
+      "elapsed_ms": 1496,
+      "trace": [
+        {
+          "tool": "find_references",
+          "ok": true,
+          "exit": null,
+          "error": null,
+          "ms": 1,
+          "reference_found": false
+        },
+        {
+          "tool": "apply_patch",
+          "ok": true,
+          "exit": null,
+          "error": null,
+          "ms": 0,
+          "reference_found": null
+        },
+        {
+          "tool": "apply_patch",
+          "ok": true,
+          "exit": null,
+          "error": null,
+          "ms": 0,
+          "reference_found": null
+        },
+        {
+          "tool": "suggest_tests",
+          "ok": true,
+          "exit": null,
+          "error": null,
+          "ms": 2,
+          "reference_found": null
+        },
+        {
+          "tool": "run_selected_tests",
+          "ok": true,
+          "exit": 0,
+          "error": null,
+          "ms": 339,
+          "reference_found": null
+        },
+        {
+          "tool": "run_tests",
+          "ok": true,
+          "exit": 0,
+          "error": null,
+          "ms": 371,
+          "reference_found": null
+        },
+        {
+          "tool": "git_diff",
+          "ok": true,
+          "exit": null,
+          "error": null,
+          "ms": 3,
+          "reference_found": null
+        }
+      ],
+      "patch": "diff --git a/clockrule.py b/clockrule.py\nindex ee8fdd5..be4492f 100644\n--- a/clockrule.py\n+++ b/clockrule.py\n@@ -1,2 +1,2 @@\n def valid(now, end):\n-    return now <= end\n+    return now < end\ndiff --git a/session.py b/session.py\nindex 0653623..957f849 100644\n--- a/session.py\n+++ b/session.py\n@@ -1,4 +1,4 @@\n import clockrule as rule\n \n def active(ms, end):\n-    return rule.valid(ms, end)\n+    return rule.valid(ms // 1000, end)\n",
+      "patch_sha256": "418464104d167dea747443766287cb5aa4581d87dc32128f27ddcdf9762fecfb"
+    }
+  ]
+}
