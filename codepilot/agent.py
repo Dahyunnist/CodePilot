@@ -1299,6 +1299,8 @@ def _tool_observation(
         f"工具执行结果：{description}（{tool_name}）",
         f"执行状态：{status}",
     ]
+    if result.evidence:
+        lines.append("变更证据：" + redact_sensitive_text(json.dumps(result.evidence, ensure_ascii=False)))
     if result.exit_code is not None:
         lines.append(f"退出码：{result.exit_code}")
     if result.error_type:

@@ -21,9 +21,11 @@ def test_pending_survives_restart_and_decides_once(tmp_path, monkeypatch, approv
     key = task["task_id"]
     runner = GitHubTaskRunner({"org/r": source}, test_commands={"org/r": "pytest"},
                               workspace_root=tmp_path / "trees", reports_root=tmp_path / "reports")
+    monkeypatch.delenv("CODEPILOT_WARM_SANDBOX_POOL", raising=False)
     real = subprocess.run
     def fake(cmd, **kw):
         if "--result-json" in cmd:
+            assert "CODEPILOT_WARM_SANDBOX_POOL" not in kw["env"]
             from pathlib import Path
             Path(cmd[cmd.index("--result-json")+1]).write_text(json.dumps(
                 {"status": "needs_approval", "run_id": "a"*32}))
@@ -58,3 +60,43 @@ def test_chat_replacement_and_confirmation(tmp_path, monkeypatch):
     converse(SimpleNamespace(repo=tmp_path, test_command="pytest"), model,
              lambda argv, **kw: calls.append(argv) or 3)
     assert len(calls) == 1 and calls[0][calls[0].index("--task")+1] == "corrected"
+
+
+@pytest.mark.parametrize("path", ["tests/check.py", "test_a.py", "a_test.py", "conftest.py",
+                                  "pyproject.toml", "pytest.ini", ".github/workflows/check.yml"])
+def test_protected_acceptance(tmp_path, path):
+    from codepilot.tools.edit import apply_patch, PatchError
+    target = tmp_path / path
+    target.parent.mkdir(exist_ok=True, parents=True)
+    target.write_text("assert False")
+    with pytest.raises(PatchError, match="验收"):
+        apply_patch(tmp_path, path, "False", "True")
+    assert target.read_text() == "assert False"
+
+
+def test_qualified_pages(tmp_path):
+    from codepilot.repository_index import find_references
+    (tmp_path / "a.py").write_text("from shop import pay as p\nimport other as o\np()\no.pay()\np()")
+    ctx = SimpleNamespace(repo_root=tmp_path)
+    page = find_references(ctx, "shop.pay", limit=1, offset=1)
+    assert "a.py:5 " in page and "a.py:4 " not in page
+    assert "other.pay" in find_references(ctx, "pay")
+
+
+@pytest.mark.parametrize("outcome", ["not_ready", "timeout"])
+def test_unreviewable_result_is_failed(tmp_path, outcome):
+    store = TaskStore(tmp_path / "jobs.db")
+    store.enqueue(delivery_id="x", repository="org/r", event="issues", instruction="fix")
+    key = store.claim_next()["task_id"]
+    store.finish(key, result={"status": outcome})
+    assert store.get(key)["status"] == "failed"
+
+
+def test_patch_evidence(tmp_path):
+    from codepilot.tools.registry import ToolRegistry
+    from codepilot.schemas import ToolCall
+    (tmp_path / "a.py").write_bytes(b"# line\r\nx=2")
+    tool = ToolRegistry(tmp_path, ["pytest"])
+    result = tool.execute(ToolCall(id="p", name="apply_patch",
+                          arguments={"path": "a.py", "old_text": "2", "new_text": "30"}))
+    assert result.evidence == dict(path="a.py", start_line=2, removed_chars=1, inserted_chars=2)

@@ -134,7 +134,6 @@ class GitHubTaskRunner:
                        "--max-steps", "12", "--max-elapsed", "300", "--max-tokens", "64000",
                        "--apply-to-repo"]
             runner_environment = os.environ.copy()
-            runner_environment["CODEPILOT_WARM_SANDBOX_POOL"] = "1"
             process = subprocess.run(command, cwd=source, env=runner_environment,
                                      capture_output=True, text=True,
                                      encoding="utf-8", errors="replace", timeout=self.timeout_seconds,

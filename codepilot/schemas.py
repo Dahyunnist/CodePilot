@@ -139,6 +139,7 @@ class ToolResult(BaseModel):
     stderr: str = ""
     duration_ms: int = Field(default=0, ge=0)
     error_type: str | None = None
+    evidence: dict[str, int | str] = Field(default_factory=dict)
     truncation_reason: str | None = None
     original_chars: int | None = Field(default=None, ge=0)
     retained_chars: int | None = Field(default=None, ge=0)

@@ -24,6 +24,7 @@ def test_warm_container_has_networkless_ephemeral_workspace_and_no_host_mounts()
     assert command[command.index("--user") + 1] == "10001:10001"
     assert command[command.index("--memory") + 1] == "512m"
     assert command[command.index("--cpus") + 1] == "1"
+    assert command[command.index("--pull")+1] == "never"
     assert "--mount" not in command
     assert any(value.startswith("/workspace:rw,noexec,nosuid") for value in command)
 

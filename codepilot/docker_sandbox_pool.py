@@ -15,7 +15,7 @@ from typing import BinaryIO
 
 
 _EXCLUDED_DIRS = {
-    ".aws", ".codex", ".credentials", ".mypy_cache", ".pytest_cache",
+    ".git", ".aws", ".codex", ".credentials", ".mypy_cache", ".pytest_cache",
     ".ruff_cache", ".secrets", ".ssh", ".tmp", ".venv", "__pycache__",
     "build", "dist", "node_modules", "venv",
 }
@@ -30,7 +30,7 @@ def build_create_command(image: str, name: str) -> list[str]:
     if not re.fullmatch(r"codepilot-warm-[a-f0-9]{12}", name):
         raise ValueError("invalid warm sandbox name")
     return [
-        "docker", "create", "--name", name, "--network", "none", "--read-only",
+        "docker", "create", "--pull", "never", "--name", name, "--network", "none", "--read-only",
         "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
         "--pids-limit", "128", "--memory", "512m", "--cpus", "1",
         "--user", "10001:10001", "--tmpfs", "/tmp:rw,noexec,nosuid,size=64m",
@@ -63,7 +63,7 @@ def build_exec_command(container: str, command: list[str], docker_python: str) -
 
 def _excluded_file(path: Path) -> bool:
     name = path.name.casefold()
-    if name.startswith(".env") and name != ".env.example":
+    if name == ".git" or name.startswith(".env") and name != ".env.example":
         return True
     return path.suffix.casefold() in _SECRET_SUFFIXES or name in _SECRET_NAMES
 
@@ -78,7 +78,7 @@ def _write_archive(root: Path, stream: BinaryIO) -> None:
             current_path = Path(current)
             dirnames[:] = [
                 name for name in dirnames
-                if name not in _EXCLUDED_DIRS and not (current_path / name).is_symlink()
+                if name.casefold() not in _EXCLUDED_DIRS and not (current_path / name).is_symlink()
             ]
             for name in dirnames:
                 path = current_path / name

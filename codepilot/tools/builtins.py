@@ -67,6 +67,7 @@ class SearchSymbolsArguments(ToolArguments):
 
 
 class FindReferencesArguments(ToolArguments):
+    offset: int = Field(default=0, ge=0)
     symbol: str = Field(min_length=1, max_length=200)
     limit: int = Field(default=100, ge=1, le=200)
 
@@ -112,7 +113,7 @@ class FindReferencesTool(Tool[FindReferencesArguments]):
     parallel_safe = True
 
     def run(self, arguments: FindReferencesArguments) -> str:
-        return find_references(self.context, arguments.symbol, arguments.limit)
+        return find_references(self.context, arguments.symbol, arguments.limit, arguments.offset)
 
 
 class SuggestTestsTool(Tool[NoArguments]):
@@ -220,6 +221,8 @@ class ReadFileTool(Tool[ReadFileArguments]):
             arguments.end_line,
         )
         source = resolve_repo_path(self.context.repo_root, arguments.path)
+        if source.stat().st_size > 2_000_000:
+            raise ValueError("文件超过 2 MB 读取限制")
         digest = hashlib.sha256(source.read_bytes()).hexdigest()
         cached = self.context.read_cache.get(key)
         if cached is not None and cached[0] == digest:
@@ -247,12 +250,13 @@ class ApplyPatchTool(Tool[ApplyPatchArguments]):
     description = "在文件中精确替换唯一匹配的文本块。"
     arguments_model = ApplyPatchArguments
 
-    def run(self, arguments: ApplyPatchArguments) -> str:
+    def run(self, arguments: ApplyPatchArguments) -> ToolResult:
+        evidence = {}
         output = apply_patch(
             self.context.repo_root,
             arguments.path,
             arguments.old_text,
-            arguments.new_text,
+            arguments.new_text, evidence=evidence,
         )
         normalized_path = arguments.path.replace("\\", "/")
         self.context.read_cache = {
@@ -261,7 +265,7 @@ class ApplyPatchTool(Tool[ApplyPatchArguments]):
             if key[0] != normalized_path
         }
         self.context.search_cache.clear()
-        return output
+        return ToolResult(tool_name=self.name, ok=True, stdout=output, evidence=evidence)
 
 
 class RunTestsTool(Tool[NoArguments]):

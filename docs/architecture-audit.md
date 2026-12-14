@@ -17,3 +17,9 @@
 Linux amd64 本地 codepilot-runner:0.1，禁网，只复制 codepilot、server、tests、pyproject.toml 到临时目录。以下选集 119 passed，0 failed，0 skipped，12.51 秒。排除真实远程、付费和本地私有物料测试。
 
     python -m pytest -q tests/test_agent.py tests/test_run_graph.py tests/test_webhook_queue.py tests/test_webhook_api_unittest.py tests/test_chat_remote.py::test_chat_clarifies_before_dispatch tests/test_chat_remote.py::test_chat_writeback_requires_explicit_decision
+
+## P1 改造
+
+保留双图并按 ADR 处理副作用。限定名引用支持绝对导入别名和 offset 分页，动态绑定、相对导入和遮蔽仍可能误判。现有 suggest_tests 依据模块与符号给候选。索引已有内容摘要缓存，没有瓶颈证据，不加增量服务。read_file、apply_patch 限 2 MB；补丁证据包含相对路径、起始行和字符数。默认拒绝常见测试、CI、pytest 配置及依赖文件修改，需人工单独审查。文件名策略无法防止产品代码篡改测试运行时。温池默认关闭，显式启用时也禁止拉镜像并排除 Git 元数据。工作副本、容器均不提供绝对隔离。
+
+扩展回归曾发现空补丁被旧用例当作成功。成功路径改用真实变更，失败另测。临时副本漏拷 evals/manifest.py 时收集失败，补齐后 305 passed、1 skipped（Windows 专属路径）。当前 master 有 CP2 清单，五题缺材料仍 blocked，早期另一工作树的清单缺失记录只适用于当时。
