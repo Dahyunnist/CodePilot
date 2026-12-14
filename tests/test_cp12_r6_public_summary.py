@@ -28,6 +28,8 @@ def test_r6_public_summary_and_docs_preserve_metric_boundaries():
     assert "real_model_metrics" not in report
 
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "(DEVELOPMENT.md)" in readme
+    readme = (ROOT / "DEVELOPMENT.md").read_text(encoding="utf-8")
     analysis = (ROOT / "docs/learning/cp12-real-model-failure-analysis-2026-12-02.md").read_text(encoding="utf-8")
     for document in (readme, analysis):
         assert "不可计算" in document
