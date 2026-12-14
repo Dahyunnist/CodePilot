@@ -5,6 +5,24 @@ from codepilot.schemas import ChatMessage
 from codepilot.security import redact_sensitive_text
 
 
+def _draft(goals: list[str]) -> str:
+    """Explicit field updates supersede earlier values. Free text stays reviewable."""
+    fields = {}
+    notes = []
+    for message in goals:
+        for line in message.splitlines():
+            label, sep, value = line.replace(":", "：", 1).partition("：")
+            if sep and label in {"目标", "约束", "验收", "更正"} and value.strip():
+                if label == "更正":
+                    fields.clear()
+                    notes.clear()
+                    label = "目标"
+                fields[label] = value.strip()
+            else:
+                notes.append(line)
+    return "\n".join([*notes, *(f"{k}：{v}" for k, v in fields.items())])
+
+
 def converse(args, model, run):
     repo = args.repo.resolve()
     if not repo.is_dir():
@@ -46,7 +64,7 @@ def converse(args, model, run):
                 print("你希望修复什么？请先描述问题。")
                 continue
             # A correction replaces the draft, never silently merge conflicting instructions.
-            task = "\n".join(goals)
+            task = _draft(goals)
             ui.line(f"目标与约束（完整更正优先）\n{task}\n验收：{args.test_command} 通过，写回另审。")
             decision = input("输入 确认 执行，或输入完整替代需求，回车取消 › ").strip()
             if decision != "确认":

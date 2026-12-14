@@ -100,3 +100,15 @@ def test_patch_evidence(tmp_path):
     result = tool.execute(ToolCall(id="p", name="apply_patch",
                           arguments={"path": "a.py", "old_text": "2", "new_text": "30"}))
     assert result.evidence == dict(path="a.py", start_line=2, removed_chars=1, inserted_chars=2)
+
+
+def test_latest_fields_replace_older_draft():
+    from codepilot.chat import _draft
+    assert _draft(["旧任务", "更正：修复计价", "约束：元", "约束：分", "验收：整数"]) == (
+        "目标：修复计价\n约束：分\n验收：整数")
+
+
+def test_bounded_output_keeps_failure_tail():
+    from codepilot.tools.execute import _truncate
+    output = _truncate("start" + "." * 200 + "FAILED test_cart", 80)
+    assert len(output) == 80 and output.startswith("start") and "FAILED test_cart" in output and output.endswith("... output truncated")

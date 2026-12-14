@@ -348,5 +348,14 @@ def _as_text(value: str | bytes | None) -> str:
 def _truncate(text: str, max_chars: int) -> str:
     if len(text) <= max_chars:
         return text
-    return text[:max_chars] + "\n... output truncated"
+    marker = "\n... output truncated"
+    if max_chars <= len(marker):
+        return text[:max_chars]
+    remaining = max_chars - len(marker)
+    separator = "\n…\n"
+    if remaining <= len(separator):
+        return text[:remaining] + marker
+    remaining -= len(separator)
+    head = remaining // 2
+    return text[:head] + separator + text[-(remaining-head):] + marker
 

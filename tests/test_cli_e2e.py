@@ -780,3 +780,40 @@ def test_cli_rejects_writeback_when_review_diff_is_truncated(tmp_path, capsys) -
     assert "补丁完整差异无法被审批预览完整呈现" in output
     assert "回写审批待处理" not in output
     assert "if not line and text:\n" in (repo / "config_parser.py").read_text(encoding="utf-8")
+
+
+def test_webhook_approval_real_graph_clean_source(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from codepilot.webhook import TaskStore
+    from codepilot.webhook_runner import GitHubTaskRunner
+
+    repo = make_demo_repo(tmp_path)
+    store = TaskStore(tmp_path / "queue.db")
+    store.enqueue(delivery_id="e2e", event="issues", repository="example/repo", instruction="修复解析")
+    task = store.claim_next()
+    key = task["task_id"]
+    runner = GitHubTaskRunner({"example/repo": repo}, test_commands={"example/repo": "python -m pytest -q"},
+                              workspace_root=tmp_path / "wt", reports_root=tmp_path / "reports")
+    original = subprocess.run
+
+    def local_cli(cmd, **kwargs):
+        if isinstance(cmd, list) and cmd[1:3] == ["-m", "codepilot"]:
+            argv = cmd[3:]
+            assert argv[argv.index("--execution")+1] == "docker"
+            # Outer offline container owns isolation. Only synthetic pytest fixtures run here.
+            argv[argv.index("--execution")+1] = "host"
+            return SimpleNamespace(returncode=main([*argv, "--approve-host-tests"],
+                                                   model_client=RepairScriptModel()))
+        return original(cmd, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", local_cli)
+    store.finish(key, result=runner(task))
+    assert store.get(key)["status"] == "needs_approval"
+    assert (tmp_path / "wt" / key).is_dir()
+    result = runner.decide(TaskStore(store.path), key, approved=True)
+    assert result["status"] == "ready_for_review"
+    assert store.get(key)["status"] == "succeeded"
+    assert not (tmp_path / "wt" / key).exists()
+    assert "if not line and text:" in (repo / "config_parser.py").read_text()
+    patch = tmp_path / "reports" / "webhook-tasks" / key / "changes.patch"
+    assert "+        if not line:" in patch.read_text()
