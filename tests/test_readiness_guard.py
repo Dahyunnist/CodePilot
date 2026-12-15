@@ -35,3 +35,21 @@ def test_meter_blocks_before_dispatch(calls, used):
     with pytest.raises(budget.ModelClientError):
         meter.complete([])
     assert meter.blocked and not client.calls
+
+@pytest.mark.parametrize("body", ["class ExceptionInfo:\n    pass", "if verbose:\n    pass"])
+def test_python_newline_reaches_stub(body):
+    client = Stub()
+    meter = Guard(client)
+    meter.select_fixture("public")
+    with pytest.raises(TimeoutError):
+        meter.complete([budget.ChatMessage(role="user",content=body)])
+
+
+@pytest.mark.parametrize("body", [r"C:\notes", "x:/folder", "/Users/demo", "test_case.py", "sk-" + "x"*20])
+def test_private_paths_still_denied(body):
+    client = Stub()
+    meter = Guard(client)
+    meter.select_fixture("public")
+    with pytest.raises(budget.ModelClientError):
+        meter.complete([budget.ChatMessage(role="user",content=body)])
+    assert client.calls == 0

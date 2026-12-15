@@ -21,10 +21,25 @@ from codepilot.tools.registry import ToolRegistry
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "reports/resume-readiness"
 CASES = Path(os.environ.get("CP_PUBLIC_CASES", "evals/public_cases/cp2/cases"))
-RUN = "readiness-1215-pytest"
+RUN = "readiness-1215-pytest-decoded"
 LIMIT = 36000
 RESERVE = 0.648
 TOOLS = [ReadFileTool, ApplyPatchTool, RunTestsTool, GitDiffTool]
+
+
+def request_text(value):
+    """Inspect decoded fields, including JSON tool arguments, before transport escaping."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            yield str(key)
+            if key == "arguments" and isinstance(item, str):
+                item = json.loads(item)
+            yield from request_text(item)
+    elif isinstance(value, (tuple, list)):
+        for item in value:
+            yield from request_text(item)
+    elif isinstance(value, str):
+        yield value
 
 
 class Guard(budget.BudgetedModel):
@@ -34,7 +49,7 @@ class Guard(budget.BudgetedModel):
         limit = min(max_completion_tokens or 1536, 1536)
         request = dict(messages=[m.to_api_dict() for m in messages], tools=[t.model_dump() for t in tools])
         bound = budget._input_token_upper_bound(request)
-        body = json.dumps(request, ensure_ascii=False).lower()
+        body = "\n".join(request_text(request)).lower()
         if (self.uncertain or self.provider_requests >= 6
                 or self.total_input_tokens + self.total_output_tokens + bound + limit > LIMIT
                 or re.search(r"sk-[a-z0-9]{16}|[a-z]:[\\/]|/users/|test_case\.py", body)):
@@ -139,15 +154,21 @@ def main(mode):
     check(not git(ROOT,"status","--porcelain","--","codepilot","scripts/run_cp12_real_model.py"))
     prepared = {k: prepare(k,v) for k,v in files.items()}
     freeze["baseline_exit"] = {k:1 for k in prepared}
-    manifest = OUT / "frozen.json"
+    manifest = OUT / "decoded-freeze.json"
     if mode=="freeze":
         return save(manifest,freeze)
     check(json.loads(manifest.read_text())==json.loads(json.dumps(freeze)))
     check(not git(ROOT,"status","--porcelain"))
-    path = OUT / "first.json"
+    path = OUT / "targeted.json"
     LEDGER = Path(os.environ["CP_PROJECT_LEDGER"])
     CONFIG = Path(os.environ["CODEPILOT_DOTENV"])
+    first = json.loads((OUT / "first.json").read_text(encoding="utf8"))
+    check(len(first["rows"]) == 2 and all(
+        r["local_block"] and not r["uncertain"] and not r["changed"] for r in first["rows"]))
     prior = json.loads(LEDGER.read_text(encoding="utf8"))
+    original = (OUT / "first.json").read_bytes()
+    check(any(r["run_id"]=="readiness-1215-pytest" and r["sha256"] == digest(original)
+              for r in prior["completed_runs"]))
     check(not path.exists() and all(row["run_id"]!=RUN for row in prior["completed_runs"]))
     check(budget.CAP_CNY==30 and budget.load_budget_ledger(LEDGER, required_reserve_cny=RESERVE)["remaining_cap_cny"]>=RESERVE)
     cfg = budget.ModelConfig.from_env(CONFIG)
