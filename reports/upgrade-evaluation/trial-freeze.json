@@ -1,0 +1,24 @@
+{
+  "image": "sha256:63ab657a3fb781be42c7b5955c3a63b0fd395c938c16d359bbe56bdf861ae9a5",
+  "versions": [
+    "3cfe06035fdc039839363acb498e1f00f06f4907",
+    "98dfe372f224bd38ecc0583fcf310a9322eea56f"
+  ],
+  "source_commit": "1aefb24b37c30fba8fd79a744829ca16e252f340",
+  "script": "b02bbe9df92a1985b7844d5cf7e8ec1e7dc90c9d7eabeffb2e697a470ddffbc3",
+  "cases": {
+    "pytest-5495": [
+      "a1f7f7e19fff1fcab21e1157214be976026f2af5904d8fcb2322cdbd111ef021",
+      "62926daedeb0f114a2368f12c772f2fa3fd4a24403f0f35e0b28bc9c3dae98b4",
+      "11d237a57e3b3882b3d38ae1cad2c6ccdc3de1fad794ef3e07fe9230353352ad",
+      "f1d6cde0ade0c574d88a3d07a0f7db5e65e21c440ee4d26576396c6ef9acc745"
+    ],
+    "parcel": [
+      "c8ba151c2d639626e06ff25961e7ba70ddc0977772d18ddf84e92cdf849aa09d",
+      "66111a21d5445a45ab57192a406ee41a8923f52d72871f2805a47cef0090e64a",
+      "72d3ba48813f999103d8febf3dafc231aa4ee4056898d2dcfabae8785ae276af",
+      "95933cb441676f3a40a32f6ad1a23cb6bb6ff51f6cb36dca937a63799ef968ac",
+      "4563fe90f58c2e375c17648491f39b8fff1449ff0961f4fe0993adecd7ace841"
+    ]
+  }
+}
