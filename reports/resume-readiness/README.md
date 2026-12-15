@@ -42,3 +42,18 @@ python -c "import tempfile,pathlib; import scripts.readiness_eval as r; r.OUT=pa
 ~~~
 
 付费 execute 仅用于此次受控运行，要求真实项目账本、授权配置和实时余额。已入账运行不可重放。
+
+## 复测后离线核查
+
+发现两处可复现的评测器问题。原名单按字符串匹配，导致 ./exception_info.py 被拒。现在只去掉一个 ./ 前缀，仍需精确命中冻结文件名。仅修路径后，脚本回复在成功读取后提前给出文本结论，任务以 error 结束。prepare 已确认 pytest 一项断言失败，但构造 Task 时遗漏了 baseline_test_observation。补入固定脱敏事实后，Agent 能使用原有的有界恢复分支。未修改运行时重试次数或付费额度。
+
+以下离线命令使用 NN 环境、已核验的 CP_PUBLIC_CASES 路径、Git 和本机已有的禁网镜像。临时目录父目录需已存在。
+
+~~~powershell
+$env:CP_OFFLINE_CONTROL='1'
+python -m pytest tests/test_readiness_control.py tests/test_readiness_guard.py tests/test_read_diagnostics.py -q --tb=line --basetemp .tmp/ctl-$(New-Guid)
+~~~
+
+23 项通过，13.55 秒。包括七个越界或无效路径反例。5413 控制链 1/1，五次脚本回复，外部模型调用零。真实工具读取、提前结束后恢复、含换行参数的 apply_patch、run_tests、非空补丁在新 clone 应用、可见和附加套件均退出 0。脚本预知修复，此结果仅证明控制路径。未验证真实供应商协议或真实模型会选择同一修改。无法据此判断旧请求的失败原因。
+
+首轮和定向复测仍各 0/2，历史清单与 JSON 原样保留。复现历史脚本分别使用 2e3b853、7a5a132。当前脚本哈希变化，旧冻结清单会阻止再次付费执行。

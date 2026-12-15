@@ -84,6 +84,13 @@ def prepare(key, files):
     return root, verify
 
 
+def allowed_path(raw, files):
+    if not isinstance(raw, str):
+        return None
+    name = raw.removeprefix("./")
+    return name if name in files else None
+
+
 def attempt(key, files, root, verify, cfg):
     start = time.monotonic()
     registry = ToolRegistry(root, CMD, execution_mode="docker", docker_image=IMAGE, tool_types=TOOLS)
@@ -91,11 +98,16 @@ def attempt(key, files, root, verify, cfg):
     trace = []
 
     def safe(call):
+        name = None
+        if call.name in ("read_file", "apply_patch"):
+            name = allowed_path(call.arguments.get("path"), files)
+            if name is not None:
+                call = call.model_copy(update={"arguments": {**call.arguments, "path": name}})
         if call.name == "run_tests" and not call.arguments:
             r = verify(root)
             result = ToolResult(tool_name="run_tests", ok=r.ok, exit_code=r.exit_code,
                                 stdout="通过" if r.ok else "未通过")
-        elif call.name in ("read_file", "apply_patch") and call.arguments.get("path") not in files:
+        elif call.name in ("read_file", "apply_patch") and name is None:
             result = ToolResult(tool_name=call.name, ok=False, error_type="policy",
                                 stderr="仅可使用这些相对路径：" + ", ".join(files))
         else:
@@ -114,6 +126,7 @@ def attempt(key, files, root, verify, cfg):
     model.select_fixture(key)
     task = Task(repo_path=root, instruction=ISSUES[key] + " 可用路径：" + ", ".join(files) +
                 "。先 read_file，提供 path 与中文 reason。用 apply_patch 修改，run_tests 验证后结束。",
+                baseline_test_observation="隔离基线 pytest 退出码 1，一项断言失败。",
                 test_command=CMD, max_steps=6, max_total_tokens=LIMIT, max_elapsed_seconds=180)
     result = budget.Agent(model, registry).run(task)
     patch = git(root, "diff", "HEAD")
