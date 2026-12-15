@@ -75,6 +75,39 @@ class GitHubTaskRunner:
             detail = result.stderr.strip()[:300]
             raise RuntimeError("isolated Git worktree operation failed" + (f": {detail}" if detail else ""))
 
+    def decide(self, store, task_id: str, *, approved: bool) -> dict[str, Any]:
+        """Trusted local operator entry. Never accept approval from webhook text."""
+        from .run_graph import resume_durable_run
+        from .workspace import WorkspaceManager
+
+        if type(approved) is not bool or not re.fullmatch(r"[a-f0-9]{32}", task_id):
+            raise ValueError("invalid decision")
+        task = store.claim_approval(task_id)
+        artifacts = self.reports_root / "webhook-tasks" / task_id
+        manager = GitWorktreeManager(self.repositories[task["repository"]], self.workspace_root)
+        workspace = manager.root / task_id
+
+        def no_model(*args):
+            raise RuntimeError("approval cannot restart execution")
+
+        state = resume_durable_run(database=artifacts / "run-state.sqlite",
+                                   manager=WorkspaceManager(artifacts / "agent-workspaces"),
+                                   agent_factory=no_model, run_id=task["result"]["run_id"],
+                                   approved=approved)
+        result = {"status": state["delivery"]}
+        if state["delivery"] == "applied":
+            report = state["result"]
+            test = report["test_result"]
+            summary = build_pr_summary(
+                workspace, task_id=task_id, instruction=task["instruction"],
+                exit_code=test["exit_code"] if test["ok"] else None, cli_exit_code=0,
+                elapsed_ms=report["elapsed_ms"], token_count=report["tokens"],
+                github_client=self.github_client, output_dir=artifacts)
+            result.update(status=summary["status"], diff_sha256=summary["diff_sha256"])
+        store.finish_approval(task_id, result)
+        manager.remove(task_id)
+        return result
+
     def __call__(self, task: dict[str, Any]) -> dict[str, Any]:
         repo_name = task["repository"]
         source = self.repositories.get(repo_name)
@@ -87,6 +120,7 @@ class GitHubTaskRunner:
         artifacts = self.reports_root / "webhook-tasks" / task_id
         artifacts.mkdir(parents=True, exist_ok=False)
         start = uuid.uuid4().hex
+        preserve = False
         workspace: Path | None = None
         try:
             workspace = manager.create(task_id)
@@ -100,7 +134,6 @@ class GitHubTaskRunner:
                        "--max-steps", "12", "--max-elapsed", "300", "--max-tokens", "64000",
                        "--apply-to-repo"]
             runner_environment = os.environ.copy()
-            runner_environment["CODEPILOT_WARM_SANDBOX_POOL"] = "1"
             process = subprocess.run(command, cwd=source, env=runner_environment,
                                      capture_output=True, text=True,
                                      encoding="utf-8", errors="replace", timeout=self.timeout_seconds,
@@ -109,6 +142,12 @@ class GitHubTaskRunner:
                 run_report = json.loads(result_path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
                 run_report = None
+            if process.returncode == 3:
+                preserve = True
+                run_id = run_report.get("run_id") if isinstance(run_report, dict) else None
+                if not isinstance(run_id, str) or not re.fullmatch(r"[a-f0-9]{32}", run_id):
+                    raise ValueError("missing approval run ID")
+                return {"status": "needs_approval", "run_id": run_id, "cli_exit_code": 3}
             test_result = run_report.get("test") if isinstance(run_report, dict) else None
             test_exit_code = (test_result.get("exit_code")
                               if isinstance(test_result, dict) else None)
@@ -136,4 +175,5 @@ class GitHubTaskRunner:
                              github_client=self.github_client, output_dir=artifacts)
             return {"status": "timeout", "artifact_dir": str(artifacts), "cli_exit_code": 124}
         finally:
-            manager.remove(task_id)
+            if not preserve:
+                manager.remove(task_id)

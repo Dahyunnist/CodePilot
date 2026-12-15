@@ -117,8 +117,6 @@ class ModelClient:
             retryable = (
                 status in {408, 409, 429}
                 or (isinstance(status, int) and status >= 500)
-                or isinstance(exc, (TimeoutError, ConnectionError))
-                or type(exc).__name__ in {"APITimeoutError", "APIConnectionError"}
             )
             raise ModelClientError(
                 f"model request failed ({type(exc).__name__}{status_text}): "

@@ -44,7 +44,7 @@ python -m codepilot chat --repo $demo
 
 > 配置解析器收到空字符串时应返回空字典。请保留非法输入的行号提示，只修改实现，运行全部测试。
 
-输入 `/fix` 开始修复。看完差异后输入「写回」或「拒绝」，回车可稍后决定。退出对话后，在原来的 PowerShell 窗口复核结果。
+输入 `/fix` 查看任务草稿，核对要求后输入「确认」开始修复。看完差异后输入「写回」或「拒绝」，回车可稍后决定。退出对话后，在原来的 PowerShell 窗口复核结果。
 
 ```powershell
 git -C $demo diff
@@ -62,3 +62,9 @@ Pop-Location
 ---
 
 [开发记录与评测说明](DEVELOPMENT.md)
+
+## 验证修复与审批恢复
+
+[离线演示](docs/demo.md)说明如何复现审批中断与恢复。测试通过后仍需核对写回状态。
+
+[演示指南](docs/demo.md) · [架构审计](docs/architecture-audit.md) · [评测记录](reports/upgrade-evaluation/)

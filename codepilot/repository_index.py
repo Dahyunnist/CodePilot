@@ -225,13 +225,13 @@ def search_symbols(context: Any, query: str, limit: int = 50) -> str:
     return _truncate("\n".join(lines), 12_000)
 
 
-def find_references(context: Any, symbol_name: str, limit: int = 100) -> str:
+def find_references(context: Any, symbol_name: str, limit: int = 100, offset: int = 0) -> str:
     index = get_python_index(context)
-    needle = symbol_name.rsplit(".", 1)[-1]
+    needle = symbol_name
     matches = [
         item for item in index.references
         if item.target == needle or item.target.endswith("." + needle)
-    ][:limit]
+    ][offset:offset + limit]
     lines = [f"内容版本 SHA-256：{index.revision}", f"调用 {needle} 的位置："]
     if not matches:
         lines.append("没有找到静态调用点；动态调用、反射和别名可能无法由 AST 识别。")
@@ -350,6 +350,17 @@ class _IndexVisitor(ast.NodeVisitor):
         self.symbols = symbols
         self.references = references
         self.scope: list[str] = []
+        self.aliases: dict[str, str] = {}
+
+    def visit_Import(self, node: ast.Import) -> None:
+        for alias in node.names:
+            if alias.asname:
+                self.aliases[alias.asname] = alias.name
+
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+        if node.module and not node.level:
+            for alias in node.names:
+                self.aliases[alias.asname or alias.name] = f"{node.module}.{alias.name}"
 
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
         self._definition(node, "class")
@@ -360,6 +371,7 @@ class _IndexVisitor(ast.NodeVisitor):
     visit_AsyncFunctionDef = visit_FunctionDef
 
     def _definition(self, node: ast.ClassDef | ast.FunctionDef, kind: str) -> None:
+        outer = self.aliases.copy()
         self.scope.append(node.name)
         qualified = ".".join([self.module, *self.scope]).strip(".")
         self.symbols.append(
@@ -377,13 +389,15 @@ class _IndexVisitor(ast.NodeVisitor):
         for child in node.body:
             self.visit(child)
         self.scope.pop()
+        self.aliases = outer
 
     def visit_Call(self, node: ast.Call) -> None:
+        head, dot, tail = _call_target(node.func).partition(".")
         self.references.append(
             CallReference(
                 path=self.path,
                 caller=".".join([self.module, *self.scope]).strip(".") or self.module,
-                target=_call_target(node.func),
+                target=self.aliases.get(head, head) + dot + tail,
                 line=node.lineno,
                 sha256=self.digest,
             )

@@ -135,6 +135,7 @@ def test_signed_duplicate_webhook_runs_mock_worker_and_writes_dry_run_receipt(tm
     artifacts = tmp_path / "artifacts"
 
     def mock_runner(task):
+        (source / "module.py").write_text("value = 2\n", encoding="utf-8")
         output_dir = artifacts / task["task_id"]
         return build_pr_summary(source, task_id=task["task_id"], instruction=task["instruction"],
                                 exit_code=0, output_dir=output_dir)

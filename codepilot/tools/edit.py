@@ -11,11 +11,24 @@ class PatchError(RepositoryToolError):
     """Raised when an exact replacement cannot be applied safely."""
 
 
-def apply_patch(repo_root: Path, path: str, old_text: str, new_text: str) -> str:
+def apply_patch(repo_root: Path, path: str, old_text: str, new_text: str, *,
+                evidence: dict[str, int | str] | None = None) -> str:
     """Replace exactly one matching text block in a UTF-8 file."""
     if not old_text:
         raise PatchError("old_text must not be empty")
     target = resolve_repo_path(repo_root, path)
+    relative = target.relative_to(repo_root.resolve()).as_posix().casefold()
+    parts = relative.split("/")
+    name = parts[-1]
+    if (set(parts[:-1]) & {"test", "tests", "testing", ".github", "fixtures", "__tests__"}
+            or name.startswith(("test_", "requirements", "pytest.", ".pytest."))
+            or name.endswith(("_test.py", ".test.py", ".spec.py"))
+            or name in {"tests.py", "test.py", "conftest.py", "pyproject.toml", "setup.cfg",
+                        "setup.py", "tox.ini", "noxfile.py", "manage.py", "sitecustomize.py",
+                        "usercustomize.py", "pytest.py", "makefile", ".coveragerc"}):
+        raise PatchError("验收文件受保护，请单独提交测试或配置变更供人工审查")
+    if target.stat().st_size > 2_000_000:
+        raise PatchError("文件超过 2 MB 编辑限制")
     if not target.is_file():
         raise PatchError("path is not a file")
 
@@ -40,6 +53,10 @@ def apply_patch(repo_root: Path, path: str, old_text: str, new_text: str) -> str
     separator = newline.search(content, start) or newline.search(content)
     replacement = newline.sub(separator.group() if separator else "\n", new_text)
     target.write_bytes((content[:start] + replacement + content[end:]).encode("utf-8"))
+    if evidence is not None:
+        evidence.update(path=target.relative_to(repo_root.resolve()).as_posix(),
+                        start_line=1 + len(newline.findall(content[:start])),
+                        removed_chars=end - start, inserted_chars=len(replacement))
     return f"updated {path}"
 
 

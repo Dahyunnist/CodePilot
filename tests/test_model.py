@@ -394,3 +394,11 @@ def test_direct_json_does_not_change_agent_defaults():
     client.complete(messages)
     assert "response_format" not in completions.request
     assert "extra_body" not in completions.request
+
+
+@pytest.mark.parametrize("error", [TimeoutError(), ConnectionError()])
+def test_unknown_transport_outcome_not_retried(error):
+    client = ModelClient(model_config(), sdk_client=fake_sdk(FakeCompletions(error=error)))
+    with pytest.raises(ModelClientError) as caught:
+        client.complete([ChatMessage(role="user", content="synthetic")])
+    assert not caught.value.retryable

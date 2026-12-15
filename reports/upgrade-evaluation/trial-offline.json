@@ -1,0 +1,25 @@
+{
+  "rows": [
+    {
+      "baseline_exit": 1,
+      "revision": "3cfe06035fdc039839363acb498e1f00f06f4907",
+      "case": "pytest-5495"
+    },
+    {
+      "baseline_exit": 1,
+      "revision": "98dfe372f224bd38ecc0583fcf310a9322eea56f",
+      "case": "pytest-5495"
+    },
+    {
+      "baseline_exit": 1,
+      "revision": "3cfe06035fdc039839363acb498e1f00f06f4907",
+      "case": "parcel"
+    },
+    {
+      "baseline_exit": 1,
+      "revision": "98dfe372f224bd38ecc0583fcf310a9322eea56f",
+      "case": "parcel"
+    }
+  ],
+  "manifest": "8be4ab426d6f9a01ee5caec36467bd0bba4f63871a6ed7cdc070b9247b3f4524"
+}
