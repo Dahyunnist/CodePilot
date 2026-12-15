@@ -4,6 +4,8 @@
 
 [架构设计](docs/architecture.md) · [隔离和安全边界](docs/security-limitations.md)
 
+[投递验收与失败分析](reports/resume-readiness/README.md) · [简历证据](docs/resume-evidence.md)
+
 ## 本地运行
 
 准备 Python 3.11+、Git、Docker 和一个兼容 OpenAI 接口、支持工具调用的模型。 以下命令使用 PowerShell。

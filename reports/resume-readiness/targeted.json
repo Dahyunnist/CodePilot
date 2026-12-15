@@ -1,0 +1,82 @@
+{
+  "commit": "7a5a132ee2723ed31aad2d76b01d987761d6b263",
+  "dirty": false,
+  "model": "deepseek-v4-flash",
+  "rows": [
+    {
+      "case": "5413",
+      "status": "error",
+      "agent": "failed",
+      "steps": 2,
+      "baseline_exit": 1,
+      "visible_exit": 1,
+      "independent_exit": 1,
+      "changed": [],
+      "patch_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "trace": [
+        {
+          "tool": "read_file",
+          "ok": true,
+          "exit": null,
+          "diagnostic": {},
+          "category": null
+        },
+        {
+          "tool": "git_diff",
+          "ok": true,
+          "exit": null,
+          "diagnostic": {},
+          "category": null
+        }
+      ],
+      "requests": 2,
+      "known_input": 2715,
+      "known_output": 591,
+      "uncertain": false,
+      "local_block": false,
+      "estimate_or_reserve": 0.01142775,
+      "elapsed_ms": 10281
+    },
+    {
+      "case": "5221",
+      "status": "error",
+      "agent": "failed",
+      "steps": 2,
+      "baseline_exit": 1,
+      "visible_exit": 1,
+      "independent_exit": 1,
+      "changed": [],
+      "patch_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "trace": [
+        {
+          "tool": "read_file",
+          "ok": true,
+          "exit": null,
+          "diagnostic": {},
+          "category": null
+        },
+        {
+          "tool": "read_file",
+          "ok": true,
+          "exit": null,
+          "diagnostic": {},
+          "category": null
+        },
+        {
+          "tool": "git_diff",
+          "ok": true,
+          "exit": null,
+          "diagnostic": {},
+          "category": null
+        }
+      ],
+      "requests": 2,
+      "known_input": 1240,
+      "known_output": 232,
+      "uncertain": true,
+      "local_block": true,
+      "estimate_or_reserve": 0.324,
+      "elapsed_ms": 6547
+    }
+  ]
+}

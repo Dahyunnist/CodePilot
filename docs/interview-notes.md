@@ -16,3 +16,11 @@ CodePilot 处理 Python 仓库的修复任务。工程上的困难是模型可�
 - 为什么不用温池？已有两轮数据都较慢。默认一次性容器，减少状态残留。禁网、资源限制和独立工作区仍不能证明可安全执行任意不可信代码。
 - 如何演示？按 [演示](demo.md) 跑审批回归，再解释 tests/test_runtime_v2.py 的拒绝分支。展示 [配对证据](../reports/upgrade-evaluation/README.md) 中的命中变化及无修复率收益。
 - 历史 R6 的九个模型失败与一次预算拦截没有足够证据确定底层原因。不要用新版诊断字段倒推历史，也不要把本地 mock 工件称作已发布 PR。
+
+## 12 月 15 日的失败案例与三个练习
+
+公开 pytest 模块首轮读取成功，后续请求却被本地检查拦截。独立反例证明 JSON 转义可让 Python 换行被当作 Windows 盘符。改为先解析字段，再检查同一规则。定向复测 5413 未再拦截，但仍没有补丁。5221 存在未知用量并停止。两轮各 0/2。要区分内容检查、供应商请求和修复交付，不能用单个环节成功代替终态。历史 5495 读取失败仍未知。
+
+1. 运行 python -m pytest tests/test_read_diagnostics.py -q，跟踪 missing 与 boundary 的 retry_after_correction，解释为什么两者不同。
+2. 运行 python -m pytest tests/test_readiness_guard.py -q，比较含换行的 Python 类声明和真实 Windows 路径，确认前者到达替身、后者零请求。
+3. 运行 python -m pytest tests/test_cli_e2e.py::test_webhook_approval_real_graph_clean_source -q，沿 SQLite 状态检查暂停后任务树和源仓的差异。仅使用可信合成仓库。
