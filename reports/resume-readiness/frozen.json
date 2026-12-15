@@ -1,0 +1,51 @@
+{
+  "image": "sha256:63ab657a3fb781be42c7b5955c3a63b0fd395c938c16d359bbe56bdf861ae9a5",
+  "command": [
+    "python",
+    "-m",
+    "pytest",
+    "-q"
+  ],
+  "sources": {
+    "5413": [
+      "450d2646233c670654744d3d24330b69895bb9d2",
+      {
+        "_code/code.py": "36d2ffe9fa804c47c02f282d1da722b706dc2f39f36eb3c507152d27c0df4525"
+      }
+    ],
+    "5221": [
+      "4a2fdce62b73944030cff9b3e52862868ca9584d",
+      {
+        "fixtures.py": "36617727b117c24b4726a3ddc7d8fcf7a0e36263668c07ecfb7b9cc4d6e275a0",
+        "python.py": "1b6445f85145f9ab6c281c3bab16a4aead0c378ee35b4eb5b98b16511630cedc"
+      }
+    ]
+  },
+  "modules": {
+    "5413": {
+      "exception_info.py": "1380d821740fb10aa4827ae49fc22437942e767f130bc3ee9ba8cfdec6a5970b"
+    },
+    "5221": {
+      "fixtures.py": "71ff1d1bc74a9aa696f120dd2a579811f50804e2bef61eca988a72e021bffdeb",
+      "display.py": "b9b87dfb274e8cf655862aaa2de9e09b9fdbaf8b31aa39575bab35d8783f1aeb"
+    }
+  },
+  "code": {
+    "scripts/readiness_cases.py": "35917bab3caa05e8553aeef185801a64a8920bc34a020c3c996317906532781c",
+    "scripts/readiness_eval.py": "a10fc1dafb733426690d8776384f9582fa3217e77d5f086635989740bbcfe43f",
+    "scripts/run_cp12_real_model.py": "3fbced3b11ed729db072c2ea9b400a56cf3386c06d0ea4b0bd03635de6a9372a"
+  },
+  "runtime": "235127954ba4c93cfcdad84e893402e8460579d9",
+  "dependencies": {
+    "openai": "3.24.0",
+    "langgraph": "1.2.16",
+    "pydantic": "2.13.5"
+  },
+  "tokens_per_case": 36000,
+  "requests_per_case": 6,
+  "reserve_cny": 0.648,
+  "baseline_exit": {
+    "5413": 1,
+    "5221": 1
+  }
+}
