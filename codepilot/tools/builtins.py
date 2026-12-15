@@ -214,6 +214,34 @@ class ReadFileTool(Tool[ReadFileArguments]):
     description = "读取候选文件的限定行段，用简体中文说明读取理由。"
     arguments_model = ReadFileArguments
 
+    def execute(self, raw_arguments):
+        result = super().execute(raw_arguments)
+        if result.ok:
+            return result
+        path = raw_arguments.get("path")
+        relative = path.replace("\\", "/") if isinstance(path, str) else ""
+        category = {
+            "validation": "validation",
+            "FileNotFoundError": "missing",
+            "PathPolicyError": "boundary",
+            "PermissionError": "permission",
+        }.get(result.error_type, "unknown")
+        if result.error_type == "RepositoryToolError" and result.stderr == "file is not UTF-8 text":
+            category = "encoding"
+        hint = {
+            "validation": "请提供仓库相对路径 path、非空 reason 和从 1 开始的行号。",
+            "missing": "请核对仓库相对路径，可用时先调用 list_files 确认文件名。",
+        }
+        return result.model_copy(update={
+            "stderr": hint.get(category, "读取失败，请勿重试该路径。"),
+            "evidence": {
+                "path_digest": hashlib.sha256(relative.encode("utf8", "replace")).hexdigest()[:16],
+                "valid_arguments": int(category != "validation"),
+                "category": category,
+                "retry_after_correction": int(category in hint),
+            },
+        })
+
     def run(self, arguments: ReadFileArguments) -> str:
         key = (
             arguments.path.replace("\\", "/"),
